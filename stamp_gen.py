@@ -1,0 +1,285 @@
+"""
+퀼트 패턴 스탬프 자동 생성기 (STEP / STL)
+
+사용법
+  1) 대화형:   python stamp_gen.py
+  2) 한 개:    python stamp_gen.py hexagon 22
+               python stamp_gen.py rectangle 40 25
+               python stamp_gen.py right_triangle 30 20
+  3) 일괄:     python stamp_gen.py --csv list.csv
+               (CSV 열: shape,a,b   b는 직사각형/직각삼각형만 입력)
+
+형상 이름
+  triangle(정삼각형) square(정사각형) pentagon(정오각형) hexagon(정육각형)
+  octagon(정팔각형) polygon:N(정N각형)  rectangle(직사각형 a=가로 b=세로)
+  right_triangle(직각삼각형 a=밑변 b=높이)
+  right_isosceles(직각이등변삼각형 a=빗변이 아닌 변의 길이)
+
+기준 22mm 정육각형 STP(라이노 제작본)에서 측정한 치수를 그대로 사용합니다.
+"""
+import csv
+import math
+import os
+import sys
+
+import cadquery as cq
+
+# ---------------- 고정 치수 (mm) ----------------
+SEAM = 7.0            # 시접
+LINE_W = 0.7          # 선 두께
+LINE_H = 2.0          # 선 돌출 높이
+BODY_H = 25.0         # 몸체 높이
+OUT_BOTTOM = 5.0      # 몸체 바깥면 하단 오프셋 (완성선 기준)
+OUT_FILLET = 2.0      # 몸체 바깥면 하단 모서리 R
+IN_BOTTOM = 2.0       # 관통 구멍 하단 오프셋 (완성선 기준)
+TICK_LEN = 2.0        # 변 중앙 눈금 길이 (완성선에서 바깥쪽)
+TEXT_H = 11.0         # 숫자 글자 높이 (면이 좁으면 자동 축소)
+TEXT_D = 0.7          # 숫자 돌출 두께
+FONT = None           # 예: "Pretendard" 또는 폰트 파일 경로. None이면 기본 폰트
+EPS = 0.01            # 로프트용 미세 라운드 (출력 해상도 이하)
+
+
+# ---------------- 2D 형상 ----------------
+def base_polygon(shape, a, b=None):
+    """완성선 꼭짓점 (반시계 방향, 원점 중심)"""
+    s = shape.lower()
+    named = {"triangle": 3, "square": 4, "pentagon": 5, "hexagon": 6,
+             "heptagon": 7, "octagon": 8}
+    if s in named or s.startswith("polygon:"):
+        n = named.get(s) or int(s.split(":")[1])
+        R = a / (2 * math.sin(math.pi / n))
+        start = -math.pi / 2 - math.pi / n   # 아랫변이 수평
+        return [(R * math.cos(start + 2 * math.pi * i / n),
+                 R * math.sin(start + 2 * math.pi * i / n)) for i in range(n)]
+    if s == "rectangle":
+        return [(-a / 2, -b / 2), (a / 2, -b / 2), (a / 2, b / 2), (-a / 2, b / 2)]
+    if s in ("right_triangle", "right_isosceles"):
+        if s == "right_isosceles":
+            b = a
+        cx, cy = a / 3, b / 3
+        return [(-cx, -cy), (a - cx, -cy), (-cx, b - cy)]
+    raise ValueError(f"지원하지 않는 형상: {shape}")
+
+
+def normals(P):
+    n = len(P)
+    out = []
+    for i in range(n):
+        (x1, y1), (x2, y2) = P[i], P[(i + 1) % n]
+        dx, dy = x2 - x1, y2 - y1
+        L = math.hypot(dx, dy)
+        out.append((dy / L, -dx / L))
+    return out
+
+
+def offset(P, d):
+    """볼록 다각형의 날카로운(miter) 오프셋. d>0 바깥쪽"""
+    n = len(P)
+    N = normals(P)
+    lines = [(N[i], N[i][0] * P[i][0] + N[i][1] * P[i][1] + d) for i in range(n)]
+    Q = []
+    for j in range(n):
+        (a1, b1), c1 = lines[j - 1]
+        (a2, b2), c2 = lines[j]
+        det = a1 * b2 - a2 * b1
+        Q.append(((c1 * b2 - c2 * b1) / det, (a1 * c2 - a2 * c1) / det))
+    return Q
+
+
+def clip(Q, nrm, c):
+    """볼록 다각형 Q를 반평면 nrm·p <= c 로 자름"""
+    out = []
+    m = len(Q)
+    for i in range(m):
+        p, q = Q[i], Q[(i + 1) % m]
+        fp = nrm[0] * p[0] + nrm[1] * p[1] - c
+        fq = nrm[0] * q[0] + nrm[1] * q[1] - c
+        if fp <= 1e-9:
+            out.append(p)
+        if (fp < -1e-9 and fq > 1e-9) or (fp > 1e-9 and fq < -1e-9):
+            t = fp / (fp - fq)
+            out.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
+    return out
+
+
+def seam_outline(shape, P):
+    """시접선(선 중심) 다각형. 기본은 7mm 날카로운 오프셋, 삼각형은 모서리 정리"""
+    s = shape.lower()
+    T = offset(P, SEAM)
+    N = normals(P)
+    n = len(P)
+    if s in ("triangle", "polygon:3"):
+        # 정삼각형: 모서리 양쪽 오프셋 점(꼭짓점+7mm 법선)을 잇는 직선으로 절단
+        for j in range(n):
+            V, n0, n1 = P[j], N[j - 1], N[j]
+            bx, by = n0[0] + n1[0], n0[1] + n1[1]
+            L = math.hypot(bx, by)
+            bx, by = bx / L, by / L
+            c = bx * (V[0] + SEAM * n0[0]) + by * (V[1] + SEAM * n0[1])
+            T = clip(T, (bx, by), c)
+    elif s in ("right_triangle", "right_isosceles"):
+        # 직각삼각형: 예각 꼭짓점에서 인접한 직각변 방향으로 7mm 지난 위치를 수직으로 절단
+        R = P[0]  # 직각 꼭짓점
+        for j in (1, 2):
+            V = P[j]
+            ux, uy = V[0] - R[0], V[1] - R[1]
+            L = math.hypot(ux, uy)
+            ux, uy = ux / L, uy / L
+            T = clip(T, (ux, uy), ux * V[0] + uy * V[1] + SEAM)
+    return T
+
+
+def poly_wire(P, z):
+    pts = [cq.Vector(x, y, z) for x, y in P]
+    return cq.Wire.makePolygon(pts, close=True)
+
+
+def rounded_wire(P, d, r, z):
+    """d 만큼 오프셋 + 모서리 R. 변/원호가 번갈아 2n개 엣지"""
+    C = offset(P, d - r)
+    N = normals(P)
+    n = len(P)
+    edges = []
+    for j in range(n):
+        c, n0, n1 = C[j], N[j - 1], N[j]
+        p0 = cq.Vector(c[0] + r * n0[0], c[1] + r * n0[1], z)
+        p1 = cq.Vector(c[0] + r * n1[0], c[1] + r * n1[1], z)
+        mx, my = n0[0] + n1[0], n0[1] + n1[1]
+        m = math.hypot(mx, my)
+        pm = cq.Vector(c[0] + r * mx / m, c[1] + r * my / m, z)
+        edges.append(cq.Edge.makeThreePointArc(p0, pm, p1))
+        cn = C[(j + 1) % n]
+        q = cq.Vector(cn[0] + r * n1[0], cn[1] + r * n1[1], z)
+        edges.append(cq.Edge.makeLine(p1, q))
+    return cq.Wire.assembleEdges(edges)
+
+
+def prism(wire_outer, h, wire_inner=None):
+    f = cq.Face.makeFromWires(wire_outer, [wire_inner] if wire_inner else [])
+    return cq.Solid.extrudeLinear(f, cq.Vector(0, 0, h))
+
+
+# ---------------- 3D 생성 ----------------
+def build(shape, a, b=None, label=None):
+    P = base_polygon(shape, a, b)
+    n = len(P)
+    N = normals(P)
+
+    T = seam_outline(shape, P)
+
+    # 몸체 바깥: z=0 (시접선+0.35) -> z=-25 (시접선-2, 모서리 R2)
+    w_top = rounded_wire(T, LINE_W / 2, EPS, 0)
+    w_bot = rounded_wire(T, OUT_BOTTOM - SEAM, OUT_FILLET, -BODY_H)
+    body = cq.Solid.makeLoft([w_bot, w_top], True)
+
+    # 시접선 / 완성선: 폭 0.7, 높이 2
+    ridge_out = prism(w_top, LINE_H, poly_wire(offset(T, -LINE_W / 2), 0))
+    ridge_in = prism(poly_wire(offset(P, LINE_W / 2), 0), LINE_H,
+                     poly_wire(offset(P, -LINE_W / 2), 0))
+    solid = body.fuse(ridge_out).fuse(ridge_in)
+
+    # 변 중앙 눈금: 폭 0.7, 완성선에서 바깥쪽 2mm
+    for i in range(n):
+        (x1, y1), (x2, y2) = P[i], P[(i + 1) % n]
+        mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+        nx, ny = N[i]
+        tx, ty = -ny, nx
+        h = LINE_W / 2
+        pts = [(mx + tx * s * h + nx * t, my + ty * s * h + ny * t)
+               for s, t in ((-1, 0), (1, 0), (1, TICK_LEN), (-1, TICK_LEN))]
+        solid = solid.fuse(prism(poly_wire(pts, 0), LINE_H))
+
+    # 관통 구멍: z=0 (완성선-0.35) -> z=-25 (완성선+2), 위로 z=2 까지 수직
+    def in_d(z):
+        return -LINE_W / 2 + (IN_BOTTOM + LINE_W / 2) * (-z / BODY_H)
+    zb = -BODY_H - 1
+    hole = cq.Solid.makeLoft([poly_wire(offset(P, in_d(zb)), zb),
+                              poly_wire(offset(P, in_d(0)), 0)], True)
+    hole = hole.fuse(prism(poly_wire(offset(P, in_d(0)), -0.01), LINE_H + 1))
+    solid = solid.cut(hole)
+
+    # 숫자: 왼쪽 경사면 (바깥 법선이 -X에 가장 가까운 변)
+    if label:
+        solid = add_label(solid, P, N, T, label)
+    return solid.clean()
+
+
+def add_label(solid, P, N, T, label):
+    n = len(P)
+    i = min(range(n), key=lambda k: (round(N[k][0], 6), -N[k][1]))
+    NT = normals(T)
+    k = min(range(len(T)), key=lambda m: (NT[m][0] - N[i][0]) ** 2 + (NT[m][1] - N[i][1]) ** 2)
+    top = offset(T, LINE_W / 2)
+    bot = offset(T, OUT_BOTTOM - SEAM)
+    k2 = (k + 1) % len(T)
+    t0 = cq.Vector((top[k][0] + top[k2][0]) / 2, (top[k][1] + top[k2][1]) / 2, 0)
+    b0 = cq.Vector((bot[k][0] + bot[k2][0]) / 2, (bot[k][1] + bot[k2][1]) / 2, -BODY_H)
+    bot_len = math.hypot(bot[k2][0] - bot[k][0], bot[k2][1] - bot[k][1])
+    center = t0.add(b0).multiply(0.5)
+    up = t0.sub(b0).normalized()             # 찍는 면(선 쪽)이 글자 위쪽
+    nrm = cq.Vector(N[i][0], N[i][1], 0)
+    edge = up.cross(nrm).normalized()
+    normal = edge.cross(up).normalized()
+    if normal.dot(nrm) < 0:
+        normal = normal.multiply(-1)
+    xdir = up.cross(normal).normalized()
+    plane = cq.Plane(origin=center.sub(normal.multiply(0.05)), xDir=xdir, normal=normal)
+    kw = dict(halign="center", valign="center", combine=False)
+    if FONT and os.path.isfile(FONT):
+        kw["fontPath"] = FONT
+    elif FONT:
+        kw["font"] = FONT
+    h = TEXT_H
+    for _ in range(6):
+        txt = cq.Workplane(plane).text(label, h, TEXT_D + 0.05, **kw).val()
+        loc = cq.Workplane(cq.Plane(origin=(0, 0, 0), xDir=(1, 0, 0), normal=(0, 0, 1))) \
+            .text(label, h, 0.1, **kw).val().BoundingBox().xlen
+        if loc <= bot_len - 4:
+            break
+        h *= (bot_len - 4) / loc
+    return solid.fuse(txt)
+
+
+def fmt(v):
+    return str(int(v)) if float(v).is_integer() else str(v)
+
+
+def make(shape, a, b=None, outdir="output", stl=True):
+    label = fmt(a) if b is None else f"{fmt(a)}X{fmt(b)}"
+    name = f"{label}_{shape.replace(':', '')}"
+    s = build(shape, a, b, label)
+    os.makedirs(outdir, exist_ok=True)
+    step = os.path.join(outdir, name + ".stp")
+    cq.exporters.export(cq.Workplane().add(s), step, exportType="STEP")
+    if stl:
+        cq.exporters.export(cq.Workplane().add(s), os.path.join(outdir, name + ".stl"),
+                            tolerance=0.01, angularTolerance=0.1)
+    print(f"생성: {step}  (체적 {s.Volume():.1f} mm3, 유효 {s.isValid()})")
+    return s
+
+
+def main(argv):
+    if len(argv) >= 2 and argv[0] == "--csv":
+        with open(argv[1], encoding="utf-8-sig") as f:
+            for row in csv.DictReader(f):
+                b = float(row["b"]) if row.get("b") else None
+                try:
+                    make(row["shape"].strip(), float(row["a"]), b)
+                except Exception as e:
+                    print("실패:", row, e)
+        return
+    if argv:
+        make(argv[0], float(argv[1]), float(argv[2]) if len(argv) > 2 else None)
+        return
+    print("형상: triangle / square / pentagon / hexagon / octagon / polygon:N / rectangle / right_triangle")
+    shape = input("형상 > ").strip()
+    if shape in ("rectangle", "right_triangle"):
+        a = float(input("가로(밑변) mm > "))
+        b = float(input("세로(높이) mm > "))
+    else:
+        a, b = float(input("한 변 길이 mm > ")), None
+    make(shape, a, b)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

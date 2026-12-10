@@ -1,0 +1,6 @@
+reference/
+samples/
+*.bat
+__pycache__/
+output/
+*.zip
