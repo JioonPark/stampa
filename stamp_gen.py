@@ -243,7 +243,7 @@ def side_frame(N, T, i):
     b0 = cq.Vector((bot[k][0] + bot[k2][0]) / 2, (bot[k][1] + bot[k2][1]) / 2, -BODY_H)
     bot_len = math.hypot(bot[k2][0] - bot[k][0], bot[k2][1] - bot[k][1])
     center = t0.add(b0).multiply(0.5)
-    up = t0.sub(b0).normalized()             # 찍는 면(선 쪽)이 글자 위쪽
+    up = t0.sub(b0).normalized()             # 몸체 하단 -> 찍는 면(선 쪽) 방향
     nrm = cq.Vector(N[i][0], N[i][1], 0)
     edge = up.cross(nrm).normalized()
     normal = edge.cross(up).normalized()
@@ -267,7 +267,9 @@ def add_logo(solid, N, T, i):
 
 
 def add_label(solid, N, T, label, i):
-    center, normal, up, xdir, bot_len = side_frame(N, T, i)
+    center, normal, up, _, bot_len = side_frame(N, T, i)
+    # 찍는 면을 아래로 잡은 사용자 시점에서 바로 읽히도록 글자 위쪽 = 몸체 하단 쪽
+    xdir = normal.cross(up).normalized()
     plane = cq.Plane(origin=center.sub(normal.multiply(0.05)), xDir=xdir, normal=normal)
     kw = dict(halign="center", valign="center", combine=False)
     if FONT and os.path.isfile(FONT):
