@@ -34,7 +34,8 @@ OUT_BOTTOM = 5.0      # 몸체 바깥면 하단 오프셋 (완성선 기준)
 OUT_FILLET = 2.0      # 몸체 바깥면 하단 모서리 R
 IN_BOTTOM = 2.0       # 관통 구멍 하단 오프셋 (완성선 기준)
 TICK_LEN = 2.0        # 변 중앙 눈금 길이 (완성선에서 바깥쪽)
-TEXT_H = 11.0         # 숫자 글자 높이 (면이 좁으면 자동 축소)
+TEXT_H = 12.0         # 숫자 실제 글자 높이 (글자 외곽 기준. 자간을 최소로 줄여도 넘칠 때만 축소)
+TEXT_GAP_MIN = 0.4    # 면이 좁을 때 줄일 수 있는 최소 자간 (글자 외곽 사이)
 TEXT_D = 0.7          # 숫자 돌출 두께
 LOGO_W = 6.8          # 로고 홈 폭 (양끝 R = 폭/2)
 LOGO_H = 20.72        # 로고 홈 높이 (수직 투영, 몸체 높이 중앙 기준)
@@ -266,6 +267,22 @@ def add_logo(solid, N, T, i):
     return solid.cut(slot.intersect(slab))
 
 
+def fit_width(txt, W):
+    """자간을 줄여 폭 W에 맞춤. 최소 자간으로도 넘치면 글자를 가로세로 같은 비율로 축소"""
+    gl = sorted(txt.Solids(), key=lambda g: g.BoundingBox().xmin)
+    ws = [g.BoundingBox().xlen for g in gl]
+    gap = max((W - sum(ws)) / max(len(gl) - 1, 1), TEXT_GAP_MIN)
+    sx = min(1.0, (W - gap * (len(gl) - 1)) / sum(ws))
+    x, parts = 0.0, []
+    for g, w in zip(gl, ws):
+        g = g.translate(cq.Vector(-g.BoundingBox().xmin, 0, 0))
+        if sx < 1:
+            g = g.transformGeometry(cq.Matrix([[sx, 0, 0, 0], [0, sx, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]))
+        parts.append(g.translate(cq.Vector(x, 0, 0)))
+        x += w * sx + gap
+    return cq.Compound.makeCompound(parts)
+
+
 def add_label(solid, N, T, label, i):
     center, normal, up, _, bot_len = side_frame(N, T, i)
     # 찍는 면을 아래로 잡은 사용자 시점에서 바로 읽히도록 글자 위쪽 = 몸체 하단 쪽
@@ -276,14 +293,13 @@ def add_label(solid, N, T, label, i):
         kw["fontPath"] = FONT
     elif FONT:
         kw["font"] = FONT
-    h = TEXT_H
-    for _ in range(6):
-        txt = cq.Workplane(plane).text(label, h, TEXT_D + 0.05, **kw).val()
-        loc = cq.Workplane(cq.Plane(origin=(0, 0, 0), xDir=(1, 0, 0), normal=(0, 0, 1))) \
-            .text(label, h, 0.1, **kw).val().BoundingBox().xlen
-        if loc <= bot_len - 4:
-            break
-        h *= (bot_len - 4) / loc
+    probe = cq.Workplane("XY").text(label, 10, TEXT_D + 0.05, **kw).val()
+    fs = 10 * TEXT_H / probe.BoundingBox().ylen   # 폰트 크기(em) -> 실제 글자 높이 TEXT_H
+    txt = cq.Workplane("XY").text(label, fs, TEXT_D + 0.05, **kw).val()
+    if txt.BoundingBox().xlen > bot_len - 4:
+        txt = fit_width(txt, bot_len - 4)
+    bb = txt.BoundingBox()
+    txt = txt.translate(cq.Vector(-bb.center.x, -bb.center.y, 0)).moved(cq.Location(plane))
     return solid.fuse(txt)
 
 
