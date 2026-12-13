@@ -198,15 +198,20 @@ def build(shape, a, b=None, label=None):
     hole = hole.fuse(prism(poly_wire(offset(P, in_d(0)), -0.01), LINE_H + 1))
     solid = solid.cut(hole)
 
-    # 숫자: 왼쪽 경사면 (바깥 법선이 -X에 가장 가까운 변)
+    # 숫자: 왼쪽 경사면 (바깥 법선이 -X에 가장 가까운 변, 사각형/직각삼각형은 긴 변 중에서)
     if label:
-        solid = add_label(solid, P, N, T, label)
+        solid = add_label(solid, P, N, T, label, shape.lower())
     return solid.clean()
 
 
-def add_label(solid, P, N, T, label):
+def add_label(solid, P, N, T, label, shape=""):
     n = len(P)
-    i = min(range(n), key=lambda k: (round(N[k][0], 6), -N[k][1]))
+    L = [math.hypot(P[(k + 1) % n][0] - P[k][0], P[(k + 1) % n][1] - P[k][1]) for k in range(n)]
+    # 사각형은 긴 변, 직각삼각형은 긴 직각변(0: 밑변, 2: 세로변) 중에서만 고름
+    pool = [0, 2] if shape in ("right_triangle", "right_isosceles") else list(range(n))
+    m = max(L[k] for k in pool)
+    cand = [k for k in pool if L[k] > m - 1e-6] if n == 4 or len(pool) == 2 else pool
+    i = min(cand, key=lambda k: (round(N[k][0], 6), -N[k][1]))
     NT = normals(T)
     k = min(range(len(T)), key=lambda m: (NT[m][0] - N[i][0]) ** 2 + (NT[m][1] - N[i][1]) ** 2)
     top = offset(T, LINE_W / 2)
