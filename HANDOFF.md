@@ -50,11 +50,10 @@
 
 ## 6. 호스팅 전 남은 작업
 
-1. Docker 이미지 실제 빌드 및 Cloud Run 배포 테스트 (작업 환경에 Docker 데몬이 없어 미검증).
-   `PORT=8080 HOST=0.0.0.0 python app.py` 서버 모드 실행과 `/healthz`, `/make` 응답은 확인함.
-2. 접근 제한: 현재 인증 없음. 사용 대상(본인 / 직원 / 고객)에 따라 IAP, Basic 인증, 로그인 중 결정.
-3. 동시 처리: app.py는 전역 잠금으로 1건씩 처리. Cloud Run `--concurrency 1` 과 인스턴스 수로 처리량 조절 권장.
-4. 웹 프레임워크 전환 검토 (FastAPI 등). 현재 표준 라이브러리 http.server 사용.
+1. (완료) Cloud Run 배포: `stampa-517312`, us-central1, 서비스명 `stampa`. README 참고.
+2. (완료) 접근 제한: Cloud Run IAP, 본인 계정만 허용. 직원/고객 공개 시 IAP 허용 계정 추가 또는 공개 전환 결정.
+3. 동시 처리: app.py는 전역 잠금으로 1건씩 처리. Cloud Run `--concurrency 1`, `--max-instances 2`.
+4. (완료) FastAPI 전환 + 3D 미리보기(Three.js, `static/index.html`).
 5. 폰트 파일 포함 (Pretendard, OFL 라이선스) 후 `FONT` 지정.
 6. 생성 결과 캐시 (동일 형상/치수 재요청 시 GCS 저장본 반환) 선택 사항.
 7. 지원 형태 확장 시 `base_polygon()` 과 `seam_outline()` 에 추가.

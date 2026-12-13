@@ -7,7 +7,9 @@
 | 경로 | 내용 |
 |---|---|
 | `stamp_gen.py` | 형상 생성 엔진 (CadQuery). CLI 단독 실행 가능 |
-| `app.py` | 웹 화면 + 생성 API (Python 표준 http.server) |
+| `app.py` | 생성 API (FastAPI) |
+| `static/index.html` | 입력 화면 + 3D 미리보기 (Three.js) |
+| `test_app.py` | API 스모크 테스트 (`pip install -r requirements-dev.txt && pytest`) |
 | `Dockerfile` | Cloud Run 배포용 이미지 |
 | `requirements.txt` | Python 의존성 |
 | `list.csv` | 일괄 생성 예시 |
@@ -30,19 +32,28 @@ python stamp_gen.py --csv list.csv    # 일괄 생성
 | 변수 | 기본값 | 설명 |
 |---|---|---|
 | `PORT` | 8765 | 지정하면 브라우저 자동 실행 안 함 (서버 모드) |
-| `HOST` | 127.0.0.1 | 컨테이너에서는 0.0.0.0 |
+| `HOST` | 127.0.0.1 | `python app.py` 실행 시에만 사용 (컨테이너는 0.0.0.0 고정) |
 
 ## API
 
 - `GET /` 입력 화면
 - `GET /healthz` 상태 확인 (`ok`)
 - `POST /make` (form-urlencoded) `shape`, `a`, `b`(직사각형/직각삼각형), `fmt`(stp|stl) -> 파일 다운로드
+  - 치수 범위 0 초과 500mm 이하, 잘못된 입력은 400
+  - 화면의 3D 미리보기는 `fmt=stl` 결과를 Three.js로 표시
 
-## Cloud Run 배포 (예시)
+## Cloud Run 배포 (GCP `stampa-517312`, 본인만 접근)
+
+회사 gcloud 기본 설정과 분리된 `stampa` 설정을 사용한다.
 
 ```
-gcloud run deploy quilt-stamp --source . --region asia-northeast3 \
-  --memory 2Gi --cpu 2 --concurrency 1 --timeout 120
+gcloud config configurations activate stampa
+gcloud beta run deploy stampa --source . --region us-central1 \
+  --memory 2Gi --cpu 2 --concurrency 1 --min-instances 0 --max-instances 2 \
+  --timeout 120 --no-allow-unauthenticated --iap
+gcloud config configurations activate default   # 회사 설정으로 복귀
 ```
 
-Docker 이미지는 아직 실제 빌드 테스트를 하지 않았다. HANDOFF.md의 남은 작업 참고.
+- 접근: Cloud Run IAP (Google 로그인). 접근 허용 계정 추가:
+  `gcloud iap web add-iam-policy-binding --resource-type=cloud-run --service=stampa --region=us-central1 --member=user:<이메일> --role=roles/iap.httpsResourceAccessor`
+- 비용: min 0 (유휴 0원), max 2 인스턴스 상한, Artifact Registry 최근 이미지 2개만 유지.

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>퀼트 스탬프 생성기</title>
+<style>
+body{font-family:Pretendard,"Malgun Gothic",sans-serif;max-width:960px;margin:40px auto;padding:0 16px;color:#222}
+h1{font-size:22px;margin-bottom:24px}
+.wrap{display:flex;gap:32px;flex-wrap:wrap}
+form{flex:0 0 320px;max-width:100%}
+label{display:block;font-size:14px;margin:16px 0 6px}
+select,input{width:100%;box-sizing:border-box;padding:10px;font-size:16px;border:1px solid #bbb;border-radius:6px}
+button{margin-top:16px;width:100%;padding:12px;font-size:16px;background:#2457c5;color:#fff;border:0;border-radius:6px;cursor:pointer}
+button.sub{background:#fff;color:#2457c5;border:1px solid #2457c5}
+button:disabled{opacity:.5;cursor:default}
+#msg{margin-top:16px;font-size:14px;color:#b3261e;white-space:pre-wrap}
+#view{flex:1 1 400px;min-height:420px;border:1px solid #ddd;border-radius:8px;background:#f4f5f7;position:relative}
+#view canvas{display:block;width:100%;height:100%;border-radius:8px}
+#hint{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#888;font-size:14px;pointer-events:none}
+</style>
+<script type="importmap">
+{"imports":{
+ "three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+ "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}
+</script>
+</head><body>
+<h1>퀼트 스탬프 생성기</h1>
+<div class="wrap">
+<form id="f">
+<label for="shape">형태</label>
+<select name="shape" id="shape">
+<option value="triangle">정삼각형</option>
+<option value="square">정사각형</option>
+<option value="pentagon">정오각형</option>
+<option value="hexagon" selected>정육각형</option>
+<option value="heptagon">정칠각형</option>
+<option value="octagon">정팔각형</option>
+<option value="rectangle">직사각형</option>
+<option value="right_triangle">직각삼각형</option>
+<option value="right_isosceles">직각이등변삼각형</option>
+</select>
+<label id="la" for="a">한 변 길이 (mm)</label>
+<input name="a" id="a" type="number" step="0.01" min="1" max="500" required value="22">
+<div id="bwrap" style="display:none">
+<label id="lb" for="b">세로 (mm)</label>
+<input name="b" id="b" type="number" step="0.01" min="1" max="500">
+</div>
+<label for="fmt">파일 형식</label>
+<select name="fmt" id="fmt"><option value="stp">STP</option><option value="stl">STL</option></select>
+<button id="pv" type="button" class="sub">3D 미리보기</button>
+<button id="dl" type="submit">생성 후 다운로드</button>
+<div id="msg" role="alert"></div>
+</form>
+<div id="view"><div id="hint">3D 미리보기를 누르면 여기에 표시됩니다 (드래그 회전, 휠 확대)</div></div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import {STLLoader} from 'three/addons/loaders/STLLoader.js';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+
+const $=id=>document.getElementById(id);
+const f=$('f'),sh=$('shape'),bw=$('bwrap'),la=$('la'),lb=$('lb'),b=$('b'),msg=$('msg'),view=$('view');
+function upd(){const v=sh.value;
+ if(v==='rectangle'){la.textContent='가로 (mm)';lb.textContent='세로 (mm)';bw.style.display='';b.required=true}
+ else if(v==='right_triangle'){la.textContent='밑변 (mm)';lb.textContent='높이 (mm)';bw.style.display='';b.required=true}
+ else if(v==='right_isosceles'){la.textContent='빗변이 아닌 변의 길이 (mm)';bw.style.display='none';b.required=false}
+ else{la.textContent='한 변 길이 (mm)';bw.style.display='none';b.required=false}}
+sh.onchange=upd;upd();
+
+async function request(fmt){
+ const body=new URLSearchParams(new FormData(f));body.set('fmt',fmt);
+ const r=await fetch('make',{method:'POST',body});
+ if(!r.ok)throw new Error(await r.text());
+ return r;
+}
+async function busy(btn,label,fn){
+ if(!f.reportValidity())return;
+ const old=btn.textContent;$('pv').disabled=$('dl').disabled=true;btn.textContent=label;msg.textContent='';
+ try{await fn()}catch(e){msg.textContent=e.message||String(e)}
+ finally{$('pv').disabled=$('dl').disabled=false;btn.textContent=old}
+}
+
+// 3D 뷰어 (z+ 가 찍는 면)
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(devicePixelRatio);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0xf4f5f7);
+const camera=new THREE.PerspectiveCamera(35,1,0.1,5000);camera.up.set(0,0,1);
+scene.add(new THREE.HemisphereLight(0xffffff,0x888888,2));
+const sun=new THREE.DirectionalLight(0xffffff,1.5);camera.add(sun);sun.position.set(1,1,2);scene.add(camera);
+const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;
+let mesh=null;
+function resize(){const w=view.clientWidth,h=view.clientHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}
+new ResizeObserver(resize).observe(view);
+renderer.setAnimationLoop(()=>{controls.update();renderer.render(scene,camera)});
+
+function show(buf){
+ const geo=new STLLoader().parse(buf);geo.computeVertexNormals();geo.computeBoundingSphere();
+ if(mesh){scene.remove(mesh);mesh.geometry.dispose()}
+ else{view.prepend(renderer.domElement);$('hint').remove();resize()}
+ mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:0xe8b04a,roughness:.6}));
+ scene.add(mesh);
+ const {center,radius}=geo.boundingSphere;
+ controls.target.copy(center);
+ camera.position.copy(center).add(new THREE.Vector3(1,-1.6,1.4).normalize().multiplyScalar(radius*3.2));
+ camera.updateProjectionMatrix();
+}
+
+$('pv').onclick=()=>busy($('pv'),'생성 중...',async()=>show(await (await request('stl')).arrayBuffer()));
+f.onsubmit=e=>{e.preventDefault();busy($('dl'),'생성 중...',async()=>{
+ const r=await request($('fmt').value);
+ const cd=r.headers.get('Content-Disposition')||'';const name=(cd.match(/filename="(.+)"/)||[])[1]||'stamp';
+ const u=URL.createObjectURL(await r.blob());const a=document.createElement('a');
+ a.href=u;a.download=name;a.click();URL.revokeObjectURL(u);
+})};
+</script></body></html>

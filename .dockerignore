@@ -4,3 +4,7 @@ samples/
 __pycache__/
 output/
 *.zip
+test_app.py
+requirements-dev.txt
+.pytest_cache/
+.git/
