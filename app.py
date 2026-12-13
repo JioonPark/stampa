@@ -2,7 +2,9 @@
 퀼트 스탬프 생성기 - 웹 화면 + 생성 API (FastAPI)
 실행: python app.py  ->  브라우저에서 http://localhost:8765 자동으로 열림
 """
+import base64
 import os
+import secrets
 import tempfile
 import threading
 import traceback
@@ -10,7 +12,7 @@ import webbrowser
 from pathlib import Path
 
 import cadquery as cq
-from fastapi import FastAPI, Form
+from fastapi import FastAPI, Form, Request
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 
 import stamp_gen as g
@@ -24,8 +26,26 @@ SHAPES = {"triangle", "square", "pentagon", "hexagon", "heptagon", "octagon",
           "rectangle", "right_triangle", "right_isosceles"}
 TWO_DIM = {"rectangle", "right_triangle"}
 MAX_MM = 500.0   # 과도한 입력으로 연산이 폭주하지 않도록 상한
+PASSWORD = os.environ.get("APP_PASSWORD", "")   # 비어 있으면(로컬 실행) 인증 생략
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@app.middleware("http")
+async def basic_auth(request: Request, call_next):
+    """HTTP Basic Auth: 아이디는 아무거나, 비밀번호만 APP_PASSWORD 와 비교"""
+    if PASSWORD:
+        pw = ""
+        scheme, _, cred = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() == "basic":
+            try:
+                pw = base64.b64decode(cred).decode().partition(":")[2]
+            except ValueError:
+                pass
+        if not secrets.compare_digest(pw.encode(), PASSWORD.encode()):
+            return PlainTextResponse("비밀번호가 필요합니다", status_code=401,
+                                     headers={"WWW-Authenticate": 'Basic realm="stampa", charset="UTF-8"'})
+    return await call_next(request)
 
 
 def bad(msg):

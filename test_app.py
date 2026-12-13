@@ -46,3 +46,14 @@ def test_square_80_ribs_reach_seam():
     lines = 4 * 0.7 * 2  # 변 1mm 증가 → 둘레 4mm, 완성선+시접선
     assert abs(d - lines - (12 * 6.3 - 4 * 1.65) * 0.7) < 0.5, d
     assert ridge_area(build("rectangle", 80, 30)) > ridge_area(build("rectangle", 79, 30)) + 40
+
+
+def test_basic_auth(monkeypatch):
+    import base64
+    import app as m
+    monkeypatch.setattr(m, "PASSWORD", "pw!@")
+    assert c.get("/").status_code == 401
+    bad = base64.b64encode(b"x:nope").decode()
+    assert c.get("/", headers={"Authorization": f"Basic {bad}"}).status_code == 401
+    ok = base64.b64encode("아무나:pw!@".encode()).decode()
+    assert c.get("/", headers={"Authorization": f"Basic {ok}"}).status_code == 200
