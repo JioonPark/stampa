@@ -20,6 +20,8 @@ def test_make_stl_and_stp():
     assert 'filename="22_hexagon.stl"' in r.headers["content-disposition"]
     r = c.post("/make", data={"shape": "rectangle", "a": "10", "b": "30", "fmt": "stp"})
     assert r.status_code == 200 and r.content.startswith(b"ISO-10303-21")
+    r = c.post("/make", data={"shape": "hexagon", "a": "22", "fmt": "stl", "logo": "1"})
+    assert r.status_code == 200 and 'filename="22_hexagon_logo.stl"' in r.headers["content-disposition"]
 
 
 def test_rejects_bad_input():

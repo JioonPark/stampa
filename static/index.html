@@ -12,6 +12,7 @@ select,input{width:100%;box-sizing:border-box;padding:10px;font-size:16px;border
 button{margin-top:16px;width:100%;padding:12px;font-size:16px;background:#2457c5;color:#fff;border:0;border-radius:6px;cursor:pointer}
 button.sub{background:#fff;color:#2457c5;border:1px solid #2457c5}
 button:disabled{opacity:.5;cursor:default}
+.chk{display:flex;align-items:center;gap:8px;margin-top:16px}.chk input{width:auto}
 #msg{margin-top:16px;font-size:14px;color:#b3261e;white-space:pre-wrap}
 #view{flex:1 1 400px;min-height:420px;border:1px solid #ddd;border-radius:8px;background:#f4f5f7;position:relative}
 #view canvas{display:block;width:100%;height:100%;border-radius:8px}
@@ -46,6 +47,7 @@ button:disabled{opacity:.5;cursor:default}
 </div>
 <label for="fmt">파일 형식</label>
 <select name="fmt" id="fmt"><option value="stp">STP</option><option value="stl">STL</option></select>
+<label class="chk"><input type="checkbox" name="logo" value="1"> 로고 홈 넣기 (숫자 맞은편 면)</label>
 <button id="pv" type="button" class="sub">3D 미리보기</button>
 <button id="dl" type="submit">생성 후 다운로드</button>
 <div id="msg" role="alert"></div>

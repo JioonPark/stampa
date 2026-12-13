@@ -45,7 +45,8 @@ def healthz():
 # async 가 아닌 def: 무거운 CadQuery 연산을 스레드풀에서 실행
 @app.post("/make")
 def make(shape: str = Form(...), a: float = Form(...),
-         b: float | None = Form(None), fmt: str = Form("stp")):
+         b: float | None = Form(None), fmt: str = Form("stp"),
+         logo: str = Form("")):
     if shape not in SHAPES:
         return bad(f"지원하지 않는 형태: {shape}")
     if fmt not in ("stp", "stl"):
@@ -59,10 +60,11 @@ def make(shape: str = Form(...), a: float = Form(...),
             return bad(f"치수는 0 초과 {MAX_MM:g}mm 이하여야 합니다: {v:g}")
 
     label = g.fmt(a) if b is None else f"{g.fmt(a)}X{g.fmt(b)}"
-    name = f"{label}_{shape}.{fmt}"
+    logo = logo == "1"
+    name = f"{label}_{shape}{'_logo' if logo else ''}.{fmt}"
     try:
         with LOCK:
-            solid = g.build(shape, a, b, label)
+            solid = g.build(shape, a, b, label, logo)
             fd, path = tempfile.mkstemp(suffix="." + fmt)
             os.close(fd)
             try:

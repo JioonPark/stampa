@@ -7,7 +7,8 @@
                python stamp_gen.py rectangle 40 25
                python stamp_gen.py right_triangle 30 20
   3) 일괄:     python stamp_gen.py --csv list.csv
-               (CSV 열: shape,a,b   b는 직사각형/직각삼각형만 입력)
+               (CSV 열: shape,a,b[,logo]   b는 직사각형/직각삼각형만 입력, logo=1 이면 로고 홈)
+  로고 홈:     어느 방식이든 --logo 를 붙이면 숫자 맞은편 면에 로고 홈을 팜
 
 형상 이름
   triangle(정삼각형) square(정사각형) pentagon(정오각형) hexagon(정육각형)
@@ -35,6 +36,9 @@ IN_BOTTOM = 2.0       # 관통 구멍 하단 오프셋 (완성선 기준)
 TICK_LEN = 2.0        # 변 중앙 눈금 길이 (완성선에서 바깥쪽)
 TEXT_H = 11.0         # 숫자 글자 높이 (면이 좁으면 자동 축소)
 TEXT_D = 0.7          # 숫자 돌출 두께
+LOGO_W = 6.8          # 로고 홈 폭 (양끝 R = 폭/2)
+LOGO_H = 20.72        # 로고 홈 높이 (수직 투영, 몸체 높이 중앙 기준)
+LOGO_D = 2.0          # 로고 홈 깊이 (경사면에 수직)
 FONT = None           # 예: "Pretendard" 또는 폰트 파일 경로. None이면 기본 폰트
 EPS = 0.01            # 로프트용 미세 라운드 (출력 해상도 이하)
 
@@ -160,7 +164,7 @@ def prism(wire_outer, h, wire_inner=None):
 
 
 # ---------------- 3D 생성 ----------------
-def build(shape, a, b=None, label=None):
+def build(shape, a, b=None, label=None, logo=False):
     P = base_polygon(shape, a, b)
     n = len(P)
     N = normals(P)
@@ -198,15 +202,38 @@ def build(shape, a, b=None, label=None):
     hole = hole.fuse(prism(poly_wire(offset(P, in_d(0)), -0.01), LINE_H + 1))
     solid = solid.cut(hole)
 
-    # 숫자: 왼쪽 경사면 (바깥 법선이 -X에 가장 가까운 변)
+    # 숫자: 왼쪽 경사면 (바깥 법선이 -X에 가장 가까운 변, 사각형/직각삼각형은 긴 변 중에서)
+    i = label_side(P, N, shape.lower())
     if label:
-        solid = add_label(solid, P, N, T, label)
+        solid = add_label(solid, N, T, label, i)
+    # 로고 홈: 숫자 면 맞은편 (선택)
+    if logo:
+        solid = add_logo(solid, N, T, logo_side(N, i))
     return solid.clean()
 
 
-def add_label(solid, P, N, T, label):
+def label_side(P, N, shape=""):
+    """숫자를 넣을 완성선 변 번호"""
     n = len(P)
-    i = min(range(n), key=lambda k: (round(N[k][0], 6), -N[k][1]))
+    L = [math.hypot(P[(k + 1) % n][0] - P[k][0], P[(k + 1) % n][1] - P[k][1]) for k in range(n)]
+    # 사각형은 긴 변, 직각삼각형은 긴 직각변(0: 밑변, 2: 세로변) 중에서만 고름
+    pool = [0, 2] if shape in ("right_triangle", "right_isosceles") else list(range(n))
+    m = max(L[k] for k in pool)
+    cand = [k for k in pool if L[k] > m - 1e-6] if n == 4 or len(pool) == 2 else pool
+    return min(cand, key=lambda k: (round(N[k][0], 6), -N[k][1]))
+
+
+def logo_side(N, i):
+    """숫자 면(i) 맞은편 변. 홀수각형처럼 두 면이 같으면 위(+Z)에서 볼 때 숫자 면 기준 시계 방향 쪽"""
+    def key(k):
+        dot = N[k][0] * N[i][0] + N[k][1] * N[i][1]
+        cross = N[i][0] * N[k][1] - N[i][1] * N[k][0]   # <0 이면 시계 방향
+        return (round(dot, 6), cross > 0)
+    return min((k for k in range(len(N)) if k != i), key=key)
+
+
+def side_frame(N, T, i):
+    """완성선 변 i 에 해당하는 몸체 경사면의 중심, 바깥 법선, 위쪽 방향, 가로 방향, 하단 폭"""
     NT = normals(T)
     k = min(range(len(T)), key=lambda m: (NT[m][0] - N[i][0]) ** 2 + (NT[m][1] - N[i][1]) ** 2)
     top = offset(T, LINE_W / 2)
@@ -222,6 +249,25 @@ def add_label(solid, P, N, T, label):
     normal = edge.cross(up).normalized()
     if normal.dot(nrm) < 0:
         normal = normal.multiply(-1)
+    xdir = up.cross(normal).normalized()
+    return center, normal, up, xdir, bot_len
+
+
+def add_logo(solid, N, T, i):
+    """로고 홈: 면 중앙에 스타디움형(폭 6.8, 높이 20.72, 양끝 R3.4)을 수평으로 투영, 경사면 수직 깊이 2"""
+    center, normal, up, xdir, _ = side_frame(N, T, i)
+    nrm = cq.Vector(N[i][0], N[i][1], 0)
+    # 수직 평면 스케치를 수평 방향으로 밀어냄 (기준 파일과 같이 z 범위 유지)
+    vplane = cq.Plane(origin=center.add(nrm.multiply(5)), xDir=xdir, normal=nrm.multiply(-1))
+    slot = cq.Workplane(vplane).slot2D(LOGO_H, LOGO_W, angle=90).extrude(10).val()
+    # 바닥: 경사면을 안쪽으로 2mm 평행 이동한 면
+    fplane = cq.Plane(origin=center.sub(normal.multiply(LOGO_D)), xDir=xdir, normal=normal)
+    slab = cq.Workplane(fplane).rect(100, 100).extrude(10).val()
+    return solid.cut(slot.intersect(slab))
+
+
+def add_label(solid, N, T, label, i):
+    center, normal, up, _, bot_len = side_frame(N, T, i)
     # 찍는 면을 아래로 잡은 사용자 시점에서 바로 읽히도록 글자 위쪽 = 몸체 하단 쪽
     xdir = normal.cross(up).normalized()
     plane = cq.Plane(origin=center.sub(normal.multiply(0.05)), xDir=xdir, normal=normal)
@@ -245,10 +291,10 @@ def fmt(v):
     return str(int(v)) if float(v).is_integer() else str(v)
 
 
-def make(shape, a, b=None, outdir="output", stl=True):
+def make(shape, a, b=None, outdir="output", stl=True, logo=False):
     label = fmt(a) if b is None else f"{fmt(a)}X{fmt(b)}"
-    name = f"{label}_{shape.replace(':', '')}"
-    s = build(shape, a, b, label)
+    name = f"{label}_{shape.replace(':', '')}" + ("_logo" if logo else "")
+    s = build(shape, a, b, label, logo)
     os.makedirs(outdir, exist_ok=True)
     step = os.path.join(outdir, name + ".stp")
     cq.exporters.export(cq.Workplane().add(s), step, exportType="STEP")
@@ -260,17 +306,20 @@ def make(shape, a, b=None, outdir="output", stl=True):
 
 
 def main(argv):
+    logo = "--logo" in argv
+    argv = [v for v in argv if v != "--logo"]
     if len(argv) >= 2 and argv[0] == "--csv":
         with open(argv[1], encoding="utf-8-sig") as f:
             for row in csv.DictReader(f):
                 b = float(row["b"]) if row.get("b") else None
                 try:
-                    make(row["shape"].strip(), float(row["a"]), b)
+                    make(row["shape"].strip(), float(row["a"]), b,
+                         logo=logo or (row.get("logo") or "").strip().lower() in ("1", "y", "true"))
                 except Exception as e:
                     print("실패:", row, e)
         return
     if argv:
-        make(argv[0], float(argv[1]), float(argv[2]) if len(argv) > 2 else None)
+        make(argv[0], float(argv[1]), float(argv[2]) if len(argv) > 2 else None, logo=logo)
         return
     print("형상: triangle / square / pentagon / hexagon / octagon / polygon:N / rectangle / right_triangle")
     shape = input("형상 > ").strip()
@@ -279,7 +328,7 @@ def main(argv):
         b = float(input("세로(높이) mm > "))
     else:
         a, b = float(input("한 변 길이 mm > ")), None
-    make(shape, a, b)
+    make(shape, a, b, logo=logo or input("로고 홈 (y/N) > ").strip().lower() == "y")
 
 
 if __name__ == "__main__":
