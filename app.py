@@ -27,6 +27,8 @@ SHAPES = {"triangle", "square", "pentagon", "hexagon", "heptagon", "octagon",
 TWO_DIM = {"rectangle", "right_triangle"}
 MAX_MM = 500.0   # 과도한 입력으로 연산이 폭주하지 않도록 상한
 PASSWORD = os.environ.get("APP_PASSWORD", "")   # 비어 있으면(로컬 실행) 인증 생략
+if "PORT" in os.environ and not PASSWORD:        # 운영(Cloud Run)에서 비밀번호 누락 시 공개 노출 대신 기동 실패
+    raise SystemExit("APP_PASSWORD 환경변수가 필요합니다")
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
