@@ -23,6 +23,7 @@ pip install -r requirements.txt
 python app.py                         # http://localhost:8765 자동 실행
 python stamp_gen.py hexagon 22        # CLI 1개 생성 -> output/
 python stamp_gen.py --csv list.csv    # 일괄 생성
+python stamp_gen.py hexagon 22 --logo # 숫자 맞은편 면에 로고 홈
 ```
 
 ## 환경 변수
@@ -36,7 +37,7 @@ python stamp_gen.py --csv list.csv    # 일괄 생성
 
 - `GET /` 입력 화면
 - `GET /healthz` 상태 확인 (`ok`)
-- `POST /make` (form-urlencoded) `shape`, `a`, `b`(직사각형/직각삼각형), `fmt`(stp|stl) -> 파일 다운로드
+- `POST /make` (form-urlencoded) `shape`, `a`, `b`(직사각형/직각삼각형), `fmt`(stp|stl), `logo`(1이면 로고 홈) -> 파일 다운로드
 
 ## Cloud Run 배포 (예시)
 

@@ -28,6 +28,7 @@ label{display:block;font-size:14px;margin:16px 0 6px}
 select,input{width:100%;box-sizing:border-box;padding:10px;font-size:16px;border:1px solid #bbb;border-radius:6px}
 button{margin-top:24px;width:100%;padding:12px;font-size:16px;background:#2457c5;color:#fff;border:0;border-radius:6px;cursor:pointer}
 button:disabled{background:#8aa3d8}
+.chk{display:flex;align-items:center;gap:8px;margin-top:16px}.chk input{width:auto}
 #msg{margin-top:16px;font-size:14px;color:#b3261e;white-space:pre-wrap}
 </style></head><body>
 <h1>퀼트 스탬프 생성기</h1>
@@ -52,6 +53,7 @@ button:disabled{background:#8aa3d8}
 </div>
 <label>파일 형식</label>
 <select name="fmt"><option value="stp">STP</option><option value="stl">STL</option></select>
+<label class="chk"><input type="checkbox" name="logo" value="1"> 로고 홈 넣기 (숫자 맞은편 면)</label>
 <button id="btn" type="submit">생성 후 다운로드</button>
 <div id="msg"></div>
 </form>
@@ -106,9 +108,10 @@ class H(BaseHTTPRequestHandler):
             b = float(q["b"][0]) if shape in ("rectangle", "right_triangle") else None
             fmt = q.get("fmt", ["stp"])[0]
             label = g.fmt(a) if b is None else f"{g.fmt(a)}X{g.fmt(b)}"
-            name = f"{label}_{shape}.{fmt}"
+            logo = q.get("logo", [""])[0] == "1"
+            name = f"{label}_{shape}{'_logo' if logo else ''}.{fmt}"
             with LOCK:
-                solid = g.build(shape, a, b, label)
+                solid = g.build(shape, a, b, label, logo)
                 fd, path = tempfile.mkstemp(suffix="." + fmt)
                 os.close(fd)
                 wp = cq.Workplane().add(solid)
