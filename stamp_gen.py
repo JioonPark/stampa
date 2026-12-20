@@ -35,7 +35,7 @@ OUT_BOTTOM = 5.0      # 몸체 바깥면 하단 오프셋 (완성선 기준)
 OUT_FILLET = 2.0      # 몸체 바깥면 하단 모서리 R
 IN_BOTTOM = 2.0       # 관통 구멍 하단 오프셋 (완성선 기준)
 TICK_LEN = 2.0        # 변 중앙 눈금 길이 (완성선에서 바깥쪽)
-RIB_MIN_SIDE = 80.0   # 사각형 긴 변이 이 이상이면 보조선 3개를 시접선까지 연결
+RIB_MIN_SIDE = 80.0   # 사각형·변형헥사곤 긴 변이 이 이상이면 보조선 3개를 시접선까지 연결
 TEXT_H = 12.0         # 숫자 실제 글자 높이 (글자 외곽 기준. 자간을 최소로 줄여도 넘칠 때만 축소)
 TEXT_GAP_MIN = 0.4    # 면이 좁을 때 줄일 수 있는 최소 자간 (글자 외곽 사이)
 TEXT_D = 0.7          # 숫자 돌출 두께
@@ -205,7 +205,7 @@ def build(shape, a, b=None, label=None, logo=False, count=1):
 
     # 시접선: 폭 0.7, 높이 2
     solid = body.fuse(prism(w_top, LINE_H, poly_wire(offset(T, -LINE_W / 2), 0)))
-    big = shape.lower() in ("square", "rectangle") and max(a, b or a) >= RIB_MIN_SIDE
+    big = shape.lower() in ("square", "rectangle", "twisted_hexagon") and max(a, b or a) >= RIB_MIN_SIDE
     for cx, cy in C:
         Pk = [(x + cx, y + cy) for x, y in P]
         if count > 1:   # 칸마다 시접선: 이웃 칸과 겹치는 선이 칸 사이 공유 시접선이 됨
@@ -216,7 +216,7 @@ def build(shape, a, b=None, label=None, logo=False, count=1):
                                  poly_wire(offset(Pk, -LINE_W / 2), 0)))
 
         # 변 중앙 눈금: 폭 0.7, 완성선에서 바깥쪽 2mm
-        # 사각형 긴 변 80mm 이상: 강성 보강으로 변의 1/4·1/2·3/4 지점에 시접선까지 잇는 보조선
+        # 사각형·변형헥사곤 긴 변 80mm 이상: 강성 보강으로 변의 1/4·1/2·3/4 지점에 시접선까지 잇는 보조선
         fracs, tick = ((0.25, 0.5, 0.75), SEAM) if big else ((0.5,), TICK_LEN)
         for i in range(n):
             (x1, y1), (x2, y2) = Pk[i], Pk[(i + 1) % n]

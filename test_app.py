@@ -105,5 +105,13 @@ def test_twisted_hexagon():
         for f, d, want in ((0.5, 1.5, True), (0.5, 3, False), (0.25, 1.5, False)):
             p = cq.Vector(x1 + (x2 - x1) * f + nx * d, y1 + (y2 - y1) * f + ny * d, 1)
             assert s.isInside(p) == want, (i, f, d)
+    # 80 이상: 사각형과 같이 변마다 1/4·1/2·3/4 보조선이 시접선까지
+    P = base_polygon("twisted_hexagon", 80)
+    s = build("twisted_hexagon", 80)
+    for i, (nx, ny) in enumerate(normals(P)):
+        (x1, y1), (x2, y2) = P[i], P[(i + 1) % n]
+        for f in (0.25, 0.5, 0.75):
+            p = cq.Vector(x1 + (x2 - x1) * f + nx * 6.5, y1 + (y2 - y1) * f + ny * 6.5, 1)
+            assert s.isInside(p), (i, f)
     r = c.post("/make", data={"shape": "twisted_hexagon", "a": "18", "fmt": "stl"})
     assert r.status_code == 200 and 'filename="18_twisted_hexagon.stl"' in r.headers["content-disposition"]
