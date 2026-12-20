@@ -115,30 +115,37 @@ def clip(Q, nrm, c):
     return out
 
 
-def seam_outline(shape, P):
-    """시접선(선 중심) 다각형. 기본은 7mm 날카로운 오프셋, 삼각형은 모서리 정리"""
+def corner_cuts(shape, P):
+    """삼각형 모서리 절단선 목록 (u, c0, k): 오프셋 d 인 선은 u·p <= c0 + k*d 로 자름
+    시접선(d=7)과 관통 구멍(높이마다 d, 바닥 d=2)에 같은 규칙 적용"""
     s = shape.lower()
-    T = offset(P, SEAM)
     N = normals(P)
-    n = len(P)
+    cuts = []
     if s in ("triangle", "polygon:3"):
-        # 정삼각형: 모서리 양쪽 오프셋 점(꼭짓점+7mm 법선)을 잇는 직선으로 절단
-        for j in range(n):
+        # 정삼각형: 모서리 양쪽 오프셋 점(꼭짓점+d 법선)을 잇는 직선
+        for j in range(len(P)):
             V, n0, n1 = P[j], N[j - 1], N[j]
             bx, by = n0[0] + n1[0], n0[1] + n1[1]
             L = math.hypot(bx, by)
             bx, by = bx / L, by / L
-            c = bx * (V[0] + SEAM * n0[0]) + by * (V[1] + SEAM * n0[1])
-            T = clip(T, (bx, by), c)
+            cuts.append(((bx, by), bx * V[0] + by * V[1], bx * n0[0] + by * n0[1]))
     elif s in ("right_triangle", "right_isosceles"):
-        # 직각삼각형: 예각 꼭짓점에서 인접한 직각변 방향으로 7mm 지난 위치를 수직으로 절단
+        # 직각삼각형: 예각 꼭짓점에서 인접한 직각변 방향으로 d 지난 위치에서 수직 (꼭짓점 중심 R=d 원의 접선)
         R = P[0]  # 직각 꼭짓점
         for j in (1, 2):
             V = P[j]
             ux, uy = V[0] - R[0], V[1] - R[1]
             L = math.hypot(ux, uy)
             ux, uy = ux / L, uy / L
-            T = clip(T, (ux, uy), ux * V[0] + uy * V[1] + SEAM)
+            cuts.append(((ux, uy), ux * V[0] + uy * V[1], 1.0))
+    return cuts
+
+
+def seam_outline(shape, P):
+    """시접선(선 중심) 다각형. 기본은 7mm 날카로운 오프셋, 삼각형은 모서리 정리"""
+    T = offset(P, SEAM)
+    for u, c0, k in corner_cuts(shape, P):
+        T = clip(T, u, c0 + k * SEAM)
     return T
 
 
@@ -302,6 +309,16 @@ def build(shape, a, b=None, label=None, logo=False, count=1):
         zb = -BODY_H - 1
         hole = cq.Solid.makeLoft([poly_wire(offset(Pk, in_d(zb)), zb),
                                   poly_wire(offset(Pk, in_d(0)), 0)], True)
+        # 삼각형 예각: 높이마다 시접선과 같은 모서리 규칙으로 자름 (바닥 = 완성선+2 를 꼭짓점 R2 원 접선으로 절단)
+        # 뾰족한 구멍 끝이 몸체 바깥면에 닿거나 뚫는 문제 방지. d<0 인 윗부분은 자를 곳이 없음
+        for (ux, uy), c0, k in corner_cuts(shape, Pk):
+            def quad(z):
+                c = c0 + k * in_d(z)[0]
+                x0, y0, B = ux * c, uy * c, 500.0
+                return poly_wire([(x0 - uy * B, y0 + ux * B), (x0 + uy * B, y0 - ux * B),
+                                  (x0 + uy * B + ux * B, y0 - ux * B + uy * B),
+                                  (x0 - uy * B + ux * B, y0 + ux * B + uy * B)], z)
+            hole = hole.cut(cq.Solid.makeLoft([quad(zb), quad(0)], True))
         hole = hole.fuse(prism(poly_wire(offset(Pk, in_d(0)), -0.01), LINE_H + 1))
         solid = solid.cut(hole)
 

@@ -139,3 +139,20 @@ def test_apple_core():
     assert c.post("/make", data={"shape": "apple_core", "a": "20"}).status_code == 400   # 너무 작으면 오목 원호가 사라짐
     r = c.post("/make", data={"shape": "apple_core", "a": "50", "fmt": "stl"})
     assert r.status_code == 200 and 'filename="50_apple_core.stl"' in r.headers["content-disposition"]
+
+
+def test_triangle_hole_bottom_cut():
+    import cadquery as cq
+    from stamp_gen import build
+
+    def bottom_hole(s):   # z=-25 단면의 구멍 꼭짓점
+        sec = cq.Workplane().add(s).section(-24.999).val()
+        return [(round(v.X, 3), round(v.Y, 3)) for f in sec.Faces() for w in f.innerWires() for v in w.Vertices()]
+
+    # 직각이등변 40 (tri_90degree.3dm): 구멍 바닥 = 완성선+2, 예각은 꼭짓점 R2 원 접선으로 절단 -> 5각형, 대칭
+    h = bottom_hole(build("right_isosceles", 40, None, "40"))
+    assert sorted(h) == sorted([(28.667, -12.505), (28.667, -15.333), (-15.333, -15.333),
+                                (-15.333, 28.667), (-12.505, 28.667)]), h
+    # 정삼각형도 시접선과 같은 규칙으로 모서리 절단 -> 6각형 (몸체를 뚫지 않음)
+    s = build("triangle", 40, None, "40")
+    assert s.isValid() and len(bottom_hole(s)) == 6
