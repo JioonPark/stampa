@@ -29,7 +29,10 @@ def test_rejects_bad_input():
                  {"shape": "hexagon", "a": "0"},
                  {"shape": "hexagon", "a": "9999"},
                  {"shape": "rectangle", "a": "10"},
-                 {"shape": "hexagon", "a": "22", "fmt": "obj"}):
+                 {"shape": "hexagon", "a": "22", "fmt": "obj"},
+                 {"shape": "square", "a": "20", "count": "3"},       # 정사각형은 2 또는 4칸만
+                 {"shape": "rectangle", "a": "10", "b": "30", "count": "5"},
+                 {"shape": "hexagon", "a": "22", "count": "2"}):
         assert c.post("/make", data=data).status_code == 400, data
 
 
@@ -57,3 +60,25 @@ def test_basic_auth(monkeypatch):
     assert c.get("/", headers={"Authorization": f"Basic {bad}"}).status_code == 401
     ok = base64.b64encode("아무나:pw!@".encode()).decode()
     assert c.get("/", headers={"Authorization": f"Basic {ok}"}).status_code == 200
+
+
+def test_multiple():
+    import cadquery as cq
+    from stamp_gen import build
+
+    def holes(s, z):  # 단면의 구멍(안쪽 와이어) 수
+        return sum(len(f.innerWires()) for f in cq.Workplane().add(s).section(z).val().Faces())
+
+    # 10X30 3칸: 짧은 변(가로) 방향으로 시접선 공유 -> 가로 3*10+2*14 + 시접 14 + 선 0.7 (첨부 3dm과 동일)
+    s = build("rectangle", 10, 30, "10X30", count=3)
+    bb = s.BoundingBox()
+    assert s.isValid() and abs(bb.ylen - 44.7) < 0.01 and 72.7 <= bb.xlen < 73.5, (bb.xlen, bb.ylen)
+    assert holes(s, -12) == 3 and holes(s, -24.9) == 3
+    # 칸막이 벽 하단 두께 3: 공유 시접선(x=±12)에서 구멍까지 1.5
+    assert s.isInside(cq.Vector(12 + 1.4, 0, -24.9)) and not s.isInside(cq.Vector(12 + 1.6, 0, -24.9))
+    # 정사각 4칸은 2x2, 2칸은 1x2
+    bb = build("square", 20, count=4).BoundingBox()
+    assert abs(bb.xlen - bb.ylen) < 1.0 and 68.7 <= bb.ylen < 69.5
+    assert holes(build("square", 20, count=2), -12) == 2
+    r = c.post("/make", data={"shape": "rectangle", "a": "10", "b": "40", "count": "2", "fmt": "stl"})
+    assert r.status_code == 200 and 'filename="10X40_rectangle_x2.stl"' in r.headers["content-disposition"]

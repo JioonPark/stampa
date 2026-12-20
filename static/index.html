@@ -45,6 +45,10 @@ button:disabled{opacity:.5;cursor:default}
 <label id="lb" for="b">세로 (mm)</label>
 <input name="b" id="b" type="number" step="0.01" min="1" max="500">
 </div>
+<div id="mwrap" style="display:none">
+<label class="chk"><input type="checkbox" id="multi"> multiple (여러 칸 붙이기)</label>
+<select name="count" id="count" aria-label="칸 수" disabled></select>
+</div>
 <label for="fmt">파일 형식</label>
 <select name="fmt" id="fmt"><option value="stp">STP</option><option value="stl">STL</option></select>
 <label class="chk"><input type="checkbox" name="logo" value="1"> 로고 홈 넣기 (숫자 맞은편 면)</label>
@@ -61,7 +65,14 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 
 const $=id=>document.getElementById(id);
 const f=$('f'),sh=$('shape'),bw=$('bwrap'),la=$('la'),lb=$('lb'),b=$('b'),msg=$('msg'),view=$('view');
-function upd(){const v=sh.value;
+const MULTI={rectangle:[2,3,4],square:[2,4]};  // 정사각형은 2칸(1x2) 또는 4칸(2x2)만
+const mw=$('mwrap'),multi=$('multi'),cnt=$('count');
+function updMulti(){const ns=MULTI[sh.value];mw.style.display=ns?'':'none';
+ if(ns&&cnt.dataset.s!==sh.value){cnt.dataset.s=sh.value;cnt.innerHTML=ns.map(n=>`<option value="${n}">${n}칸</option>`).join('')}
+ // 체크 안 했거나 지원 안 하는 형태면 disabled 로 전송 제외 -> 서버 기본값 1칸
+ cnt.disabled=!(ns&&multi.checked);cnt.style.display=cnt.disabled?'none':''}
+multi.onchange=updMulti;
+function upd(){const v=sh.value;updMulti();
  if(v==='rectangle'){la.textContent='가로 (mm)';lb.textContent='세로 (mm)';bw.style.display='';b.required=true}
  else if(v==='right_triangle'){la.textContent='밑변 (mm)';lb.textContent='높이 (mm)';bw.style.display='';b.required=true}
  else if(v==='right_isosceles'){la.textContent='빗변이 아닌 변의 길이 (mm)';bw.style.display='none';b.required=false}

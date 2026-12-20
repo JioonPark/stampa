@@ -79,10 +79,11 @@ def normals(P):
 
 
 def offset(P, d):
-    """볼록 다각형의 날카로운(miter) 오프셋. d>0 바깥쪽"""
+    """볼록 다각형의 날카로운(miter) 오프셋. d>0 바깥쪽. d를 리스트로 주면 변마다 다른 거리"""
     n = len(P)
     N = normals(P)
-    lines = [(N[i], N[i][0] * P[i][0] + N[i][1] * P[i][1] + d) for i in range(n)]
+    D = d if isinstance(d, (list, tuple)) else [d] * n
+    lines = [(N[i], N[i][0] * P[i][0] + N[i][1] * P[i][1] + D[i]) for i in range(n)]
     Q = []
     for j in range(n):
         (a1, b1), c1 = lines[j - 1]
@@ -166,47 +167,77 @@ def prism(wire_outer, h, wire_inner=None):
 
 
 # ---------------- 3D 생성 ----------------
-def build(shape, a, b=None, label=None, logo=False):
+MULTI = {"rectangle": (2, 3, 4), "square": (2, 4)}   # 여러 칸 붙인 스탬프로 가능한 칸 수
+
+
+def cells(shape, a, b, count):
+    """칸 중심 목록과 전체 완성선 외곽 가로/세로. 이웃 칸은 시접선을 공유(칸 간격 = 변 + 2*시접)
+    직사각형은 짧은 변 방향으로 이어 붙여 긴 변끼리 맞닿게, 정사각형 4칸은 2x2"""
+    b = b or a
+    if count == 1:
+        return [(0.0, 0.0)], a, b
+    if count not in MULTI.get(shape, ()):
+        raise ValueError(f"{shape} 는 {count}칸 붙이기를 지원하지 않습니다 (가능: {MULTI.get(shape, ())})")
+    nx, ny = (2, 2) if count == 4 and shape == "square" else (count, 1) if a <= b else (1, count)
+    px, py = a + 2 * SEAM, b + 2 * SEAM
+    C = [((ix - (nx - 1) / 2) * px, (iy - (ny - 1) / 2) * py) for ix in range(nx) for iy in range(ny)]
+    return C, nx * px - 2 * SEAM, ny * py - 2 * SEAM
+
+
+def build(shape, a, b=None, label=None, logo=False, count=1):
     P = base_polygon(shape, a, b)
     n = len(P)
     N = normals(P)
 
-    T = seam_outline(shape, P)
+    C, W, H = cells(shape.lower(), a, b, count)
+    # 여러 칸이면 몸체 외곽 = 전체 칸을 감싸는 직사각형의 시접선
+    T = seam_outline(shape, P) if count == 1 else offset(base_polygon("rectangle", W, H), SEAM)
 
     # 몸체 바깥: z=0 (시접선+0.35) -> z=-25 (시접선-2, 모서리 R2)
     w_top = rounded_wire(T, LINE_W / 2, EPS, 0)
     w_bot = rounded_wire(T, OUT_BOTTOM - SEAM, OUT_FILLET, -BODY_H)
     body = cq.Solid.makeLoft([w_bot, w_top], True)
 
-    # 시접선 / 완성선: 폭 0.7, 높이 2
-    ridge_out = prism(w_top, LINE_H, poly_wire(offset(T, -LINE_W / 2), 0))
-    ridge_in = prism(poly_wire(offset(P, LINE_W / 2), 0), LINE_H,
-                     poly_wire(offset(P, -LINE_W / 2), 0))
-    solid = body.fuse(ridge_out).fuse(ridge_in)
-
-    # 변 중앙 눈금: 폭 0.7, 완성선에서 바깥쪽 2mm
-    # 사각형 긴 변 80mm 이상: 강성 보강으로 변의 1/4·1/2·3/4 지점에 시접선까지 잇는 보조선
+    # 시접선: 폭 0.7, 높이 2
+    solid = body.fuse(prism(w_top, LINE_H, poly_wire(offset(T, -LINE_W / 2), 0)))
     big = shape.lower() in ("square", "rectangle") and max(a, b or a) >= RIB_MIN_SIDE
-    fracs, tick = ((0.25, 0.5, 0.75), SEAM) if big else ((0.5,), TICK_LEN)
-    for i in range(n):
-        (x1, y1), (x2, y2) = P[i], P[(i + 1) % n]
-        nx, ny = N[i]
-        tx, ty = -ny, nx
-        h = LINE_W / 2
-        for f in fracs:
-            mx, my = x1 + (x2 - x1) * f, y1 + (y2 - y1) * f
-            pts = [(mx + tx * s * h + nx * t, my + ty * s * h + ny * t)
-                   for s, t in ((-1, 0), (1, 0), (1, tick), (-1, tick))]
-            solid = solid.fuse(prism(poly_wire(pts, 0), LINE_H))
+    for cx, cy in C:
+        Pk = [(x + cx, y + cy) for x, y in P]
+        if count > 1:   # 칸마다 시접선: 이웃 칸과 겹치는 선이 칸 사이 공유 시접선이 됨
+            solid = solid.fuse(prism(poly_wire(offset(Pk, SEAM + LINE_W / 2), 0), LINE_H,
+                                     poly_wire(offset(Pk, SEAM - LINE_W / 2), 0)))
+        # 완성선: 폭 0.7, 높이 2
+        solid = solid.fuse(prism(poly_wire(offset(Pk, LINE_W / 2), 0), LINE_H,
+                                 poly_wire(offset(Pk, -LINE_W / 2), 0)))
 
-    # 관통 구멍: z=0 (완성선-0.35) -> z=-25 (완성선+2), 위로 z=2 까지 수직
-    def in_d(z):
-        return -LINE_W / 2 + (IN_BOTTOM + LINE_W / 2) * (-z / BODY_H)
-    zb = -BODY_H - 1
-    hole = cq.Solid.makeLoft([poly_wire(offset(P, in_d(zb)), zb),
-                              poly_wire(offset(P, in_d(0)), 0)], True)
-    hole = hole.fuse(prism(poly_wire(offset(P, in_d(0)), -0.01), LINE_H + 1))
-    solid = solid.cut(hole)
+        # 변 중앙 눈금: 폭 0.7, 완성선에서 바깥쪽 2mm
+        # 사각형 긴 변 80mm 이상: 강성 보강으로 변의 1/4·1/2·3/4 지점에 시접선까지 잇는 보조선
+        fracs, tick = ((0.25, 0.5, 0.75), SEAM) if big else ((0.5,), TICK_LEN)
+        for i in range(n):
+            (x1, y1), (x2, y2) = Pk[i], Pk[(i + 1) % n]
+            nx, ny = N[i]
+            tx, ty = -ny, nx
+            h = LINE_W / 2
+            for f in fracs:
+                mx, my = x1 + (x2 - x1) * f, y1 + (y2 - y1) * f
+                pts = [(mx + tx * s * h + nx * t, my + ty * s * h + ny * t)
+                       for s, t in ((-1, 0), (1, 0), (1, tick), (-1, tick))]
+                solid = solid.fuse(prism(poly_wire(pts, 0), LINE_H))
+
+        # 관통 구멍: z=0 (완성선-0.35) -> z=-25 (완성선+2), 위로 z=2 까지 수직
+        # 이웃 칸과 맞닿은 변은 하단에서 칸막이 벽 두께가 바깥벽 하단 두께(3)와 같도록 공유 시접선-1.5
+        def shared(i):
+            q = (cx + N[i][0] * (a + 2 * SEAM), cy + N[i][1] * ((b or a) + 2 * SEAM))
+            return any(abs(q[0] - x) < 1e-6 and abs(q[1] - y) < 1e-6 for x, y in C)
+        bottom = [SEAM - (OUT_BOTTOM - IN_BOTTOM) / 2 if shared(i) else IN_BOTTOM for i in range(n)]
+
+        def in_d(z):
+            return [-LINE_W / 2 + (d + LINE_W / 2) * (-z / BODY_H) for d in bottom]
+        zb = -BODY_H - 1
+        hole = cq.Solid.makeLoft([poly_wire(offset(Pk, in_d(zb)), zb),
+                                  poly_wire(offset(Pk, in_d(0)), 0)], True)
+        hole = hole.fuse(prism(poly_wire(offset(Pk, in_d(0)), -0.01), LINE_H + 1))
+        solid = solid.cut(hole)
 
     # 숫자: 왼쪽 경사면 (바깥 법선이 -X에 가장 가까운 변, 사각형/직각삼각형은 긴 변 중에서)
     i = label_side(P, N, shape.lower())

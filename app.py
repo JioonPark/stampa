@@ -68,7 +68,7 @@ def healthz():
 @app.post("/make")
 def make(shape: str = Form(...), a: float = Form(...),
          b: float | None = Form(None), fmt: str = Form("stp"),
-         logo: str = Form("")):
+         logo: str = Form(""), count: int = Form(1)):
     if shape not in SHAPES:
         return bad(f"지원하지 않는 형태: {shape}")
     if fmt not in ("stp", "stl"):
@@ -80,13 +80,15 @@ def make(shape: str = Form(...), a: float = Form(...),
     for v in (a, b):
         if v is not None and not 0 < v <= MAX_MM:
             return bad(f"치수는 0 초과 {MAX_MM:g}mm 이하여야 합니다: {v:g}")
+    if count != 1 and count not in g.MULTI.get(shape, ()):
+        return bad(f"{shape} 는 {count}칸 붙이기를 지원하지 않습니다")
 
     label = g.fmt(a) if b is None else f"{g.fmt(a)}X{g.fmt(b)}"
     logo = logo == "1"
-    name = f"{label}_{shape}{'_logo' if logo else ''}.{fmt}"
+    name = f"{label}_{shape}{f'_x{count}' if count > 1 else ''}{'_logo' if logo else ''}.{fmt}"
     try:
         with LOCK:
-            solid = g.build(shape, a, b, label, logo)
+            solid = g.build(shape, a, b, label, logo, count)
             fd, path = tempfile.mkstemp(suffix="." + fmt)
             os.close(fd)
             try:
