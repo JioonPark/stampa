@@ -158,6 +158,10 @@ def test_triangle_hole_bottom_cut():
     want = [(17.789, -6.604), (14.613, -12.104), (3.175, 18.707), (-3.175, 18.707), (-14.613, -12.104), (-17.789, -6.604)]
     h = bottom_hole(s)
     assert s.isValid() and len(h) == 6 and all(any(abs(x - p) < 0.01 and abs(y - q) < 0.01 for p, q in h) for x, y in want), h
-    # 정삼각형 눈금 2.5 (완성선 중심에서 바깥쪽): 아랫변 중앙 y = -r - 2.5 직전까지 채워짐
+    # 구멍 바닥 = 몸체 바닥 외곽선(시접선-2)을 안쪽으로 3 오프셋 = 시접선-5 (날카로운 모서리)
+    from stamp_gen import base_polygon, offset, seam_outline
+    T5 = offset(seam_outline("triangle", base_polygon("triangle", 35)), -5)
+    assert all(any(abs(x - p) < 0.01 and abs(y - q) < 0.01 for p, q in h) for x, y in T5), (T5, h)
+    # 눈금은 표준 2mm (완성선 중심에서 바깥쪽)
     r = 35 / (2 * 3 ** 0.5)
-    assert s.isInside(cq.Vector(0, -r - 2.4, 1)) and not s.isInside(cq.Vector(0, -r - 2.6, 1))
+    assert s.isInside(cq.Vector(0, -r - 1.9, 1)) and not s.isInside(cq.Vector(0, -r - 2.1, 1))

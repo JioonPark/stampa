@@ -36,7 +36,6 @@ OUT_BOTTOM = 5.0      # 몸체 바깥면 하단 오프셋 (완성선 기준)
 OUT_FILLET = 2.0      # 몸체 바깥면 하단 모서리 R
 IN_BOTTOM = 2.0       # 관통 구멍 하단 오프셋 (완성선 기준)
 TICK_LEN = 2.0        # 변 중앙 눈금 길이 (완성선에서 바깥쪽)
-TICK_LEN_TRI = 2.5    # 정삼각형 눈금 길이 (기준: 비교.3dm 35 정삼각형)
 RIB_MIN_SIDE = 80.0   # 사각형·변형헥사곤 긴 변이 이 이상이면 보조선 3개를 시접선까지 연결
 TEXT_H = 12.0         # 숫자 실제 글자 높이 (글자 외곽 기준. 자간을 최소로 줄여도 넘칠 때만 축소)
 TEXT_GAP_MIN = 0.4    # 면이 좁을 때 줄일 수 있는 최소 자간 (글자 외곽 사이)
@@ -286,7 +285,7 @@ def build(shape, a, b=None, label=None, logo=False, count=1):
 
         # 변 중앙 눈금: 폭 0.7, 완성선에서 바깥쪽 2mm
         # 사각형·변형헥사곤 긴 변 80mm 이상: 강성 보강으로 변의 1/4·1/2·3/4 지점에 시접선까지 잇는 보조선
-        fracs, tick = ((0.25, 0.5, 0.75), SEAM) if big else ((0.5,), TICK_LEN_TRI if shape.lower() in ("triangle", "polygon:3") else TICK_LEN)
+        fracs, tick = ((0.25, 0.5, 0.75), SEAM) if big else ((0.5,), TICK_LEN)
         for i in range(n):
             (x1, y1), (x2, y2) = Pk[i], Pk[(i + 1) % n]
             nx, ny = N[i]
@@ -310,14 +309,15 @@ def build(shape, a, b=None, label=None, logo=False, count=1):
         zb = -BODY_H - 1
         hole = cq.Solid.makeLoft([poly_wire(offset(Pk, in_d(zb)), zb),
                                   poly_wire(offset(Pk, in_d(0)), 0)], True)
-        # 삼각형 예각: 바닥 절단선 = 몸체 바닥 절단선(시접선 절단 -2)보다 3 안쪽 -> 모서리 벽 두께도 3
-        # 직각삼각형은 완성선+2 의 꼭짓점 R2 원 접선과 같음, 정삼각형은 꼭짓점 1.5 안쪽 (기준: 비교.3dm 35 정삼각형)
-        # 위는 기존 규칙(c0 + k*d) 위치에서 바닥까지 높이에 비례해 이동
+        # 삼각형 예각: 구멍 바닥 외곽선 = 몸체 바닥 외곽선(시접선-2)을 안쪽으로 3 오프셋 -> 바닥 절단선도 시접선 절단선-5
+        # (직각삼각형: 꼭짓점 R2 원 접선, 정삼각형: 꼭짓점 1.5 안쪽. 기준: 비교.3dm 35 정삼각형)
+        # 위(z=0)는 구멍 윗선의 기존 규칙 위치, 그 사이는 높이에 비례 -> 절단면은 평면
         for (ux, uy), c0, k in corner_cuts(shape, Pk):
-            extra = k * SEAM - (SEAM - IN_BOTTOM) - k * IN_BOTTOM
+            c_top = c0 + k * in_d(0)[0]
+            c_bot = c0 + k * SEAM - (SEAM - OUT_BOTTOM) - (OUT_BOTTOM - IN_BOTTOM)
 
             def quad(z):
-                c = c0 + k * in_d(z)[0] + extra * (-z / BODY_H)
+                c = c_top + (c_bot - c_top) * (-z / BODY_H)
                 x0, y0, B = ux * c, uy * c, 500.0
                 return poly_wire([(x0 - uy * B, y0 + ux * B), (x0 + uy * B, y0 - ux * B),
                                   (x0 + uy * B + ux * B, y0 - ux * B + uy * B),
