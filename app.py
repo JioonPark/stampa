@@ -23,7 +23,7 @@ OPEN_BROWSER = "PORT" not in os.environ   # 로컬 실행 시에만 브라우저
 LOCK = threading.Lock()                   # CadQuery(OCCT)는 동시 실행에 안전하지 않음
 INDEX = Path(__file__).with_name("static") / "index.html"
 SHAPES = {"triangle", "square", "pentagon", "hexagon", "heptagon", "octagon",
-          "rectangle", "right_triangle", "right_isosceles"}
+          "rectangle", "right_triangle", "right_isosceles", "twisted_hexagon"}
 TWO_DIM = {"rectangle", "right_triangle"}
 MAX_MM = 500.0   # 과도한 입력으로 연산이 폭주하지 않도록 상한
 PASSWORD = os.environ.get("APP_PASSWORD", "")   # 비어 있으면(로컬 실행) 인증 생략

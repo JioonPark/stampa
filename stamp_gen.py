@@ -15,6 +15,7 @@
   octagon(정팔각형) polygon:N(정N각형)  rectangle(직사각형 a=가로 b=세로)
   right_triangle(직각삼각형 a=밑변 b=높이)
   right_isosceles(직각이등변삼각형 a=빗변이 아닌 변의 길이)
+  twisted_hexagon(변형헥사곤: 6변 모두 a, 좌우 끝 90°, 나머지 135°)
 
 기준 22mm 정육각형 STP(라이노 제작본)에서 측정한 치수를 그대로 사용합니다.
 """
@@ -57,6 +58,10 @@ def base_polygon(shape, a, b=None):
         start = -math.pi / 2 - math.pi / n   # 아랫변이 수평
         return [(R * math.cos(start + 2 * math.pi * i / n),
                  R * math.sin(start + 2 * math.pi * i / n)) for i in range(n)]
+    if s == "twisted_hexagon":
+        # 변형헥사곤: 6변 모두 a, 좌우 끝 내각 90°, 나머지 135°. 위아래 변 수평 (기준: for_변형헥사곤.3dm)
+        k = a / math.sqrt(2)
+        return [(-a / 2 - k, 0), (-a / 2, -k), (a / 2, -k), (a / 2 + k, 0), (a / 2, k), (-a / 2, k)]
     if s == "rectangle":
         return [(-a / 2, -b / 2), (a / 2, -b / 2), (a / 2, b / 2), (-a / 2, b / 2)]
     if s in ("right_triangle", "right_isosceles"):

@@ -82,3 +82,28 @@ def test_multiple():
     assert holes(build("square", 20, count=2), -12) == 2
     r = c.post("/make", data={"shape": "rectangle", "a": "10", "b": "40", "count": "2", "fmt": "stl"})
     assert r.status_code == 200 and 'filename="10X40_rectangle_x2.stl"' in r.headers["content-disposition"]
+
+
+def test_twisted_hexagon():
+    import math
+    import cadquery as cq
+    from stamp_gen import base_polygon, build, normals
+
+    P = base_polygon("twisted_hexagon", 18)
+    n = len(P)
+    sides = [math.dist(P[i], P[(i + 1) % n]) for i in range(n)]
+    assert all(abs(L - 18) < 1e-9 for L in sides)   # for_변형헥사곤.3dm: 6변 모두 18
+    s = build("twisted_hexagon", 18, None, "18")
+    bb = s.BoundingBox()
+    k = 18 / math.sqrt(2)
+    # 시접 7 날카로운 오프셋 + 선 반폭 0.35: 위아래 변은 수평, 좌우 끝 90° 모서리는 7√2
+    assert s.isValid() and abs(bb.ylen - 2 * (k + 7.35)) < 0.01, bb.ylen
+    assert abs(bb.xlen - 2 * (9 + k + 7.35 * math.sqrt(2))) < 0.01, bb.xlen
+    # 6변 모두 중앙 눈금(완성선 바깥 2mm), 1/4 지점엔 없음
+    for i, (nx, ny) in enumerate(normals(P)):
+        (x1, y1), (x2, y2) = P[i], P[(i + 1) % n]
+        for f, d, want in ((0.5, 1.5, True), (0.5, 3, False), (0.25, 1.5, False)):
+            p = cq.Vector(x1 + (x2 - x1) * f + nx * d, y1 + (y2 - y1) * f + ny * d, 1)
+            assert s.isInside(p) == want, (i, f, d)
+    r = c.post("/make", data={"shape": "twisted_hexagon", "a": "18", "fmt": "stl"})
+    assert r.status_code == 200 and 'filename="18_twisted_hexagon.stl"' in r.headers["content-disposition"]
