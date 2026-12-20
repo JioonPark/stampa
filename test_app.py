@@ -153,6 +153,11 @@ def test_triangle_hole_bottom_cut():
     h = bottom_hole(build("right_isosceles", 40, None, "40"))
     assert sorted(h) == sorted([(28.667, -12.505), (28.667, -15.333), (-15.333, -15.333),
                                 (-15.333, 28.667), (-12.505, 28.667)]), h
-    # 정삼각형도 시접선과 같은 규칙으로 모서리 절단 -> 6각형 (몸체를 뚫지 않음)
-    s = build("triangle", 40, None, "40")
-    assert s.isValid() and len(bottom_hole(s)) == 6
+    # 정삼각형 35 (비교.3dm 정답을 180° 돌린 좌표): 모서리를 꼭짓점 1.5 안쪽에서 절단 -> 6각형, 모서리 벽 두께 3
+    s = build("triangle", 35, None, "35")
+    want = [(17.789, -6.604), (14.613, -12.104), (3.175, 18.707), (-3.175, 18.707), (-14.613, -12.104), (-17.789, -6.604)]
+    h = bottom_hole(s)
+    assert s.isValid() and len(h) == 6 and all(any(abs(x - p) < 0.01 and abs(y - q) < 0.01 for p, q in h) for x, y in want), h
+    # 정삼각형 눈금 2.5 (완성선 중심에서 바깥쪽): 아랫변 중앙 y = -r - 2.5 직전까지 채워짐
+    r = 35 / (2 * 3 ** 0.5)
+    assert s.isInside(cq.Vector(0, -r - 2.4, 1)) and not s.isInside(cq.Vector(0, -r - 2.6, 1))
