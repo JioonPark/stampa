@@ -115,3 +115,27 @@ def test_twisted_hexagon():
             assert s.isInside(p), (i, f)
     r = c.post("/make", data={"shape": "twisted_hexagon", "a": "18", "fmt": "stl"})
     assert r.status_code == 200 and 'filename="18_twisted_hexagon.stl"' in r.headers["content-disposition"]
+
+
+def test_apple_core():
+    import cadquery as cq
+    from stamp_gen import build
+
+    R = 25
+    s = build("apple_core", 50, None, "50")
+    bb = s.BoundingBox()
+    # 스풀/50.stl 과 같은 외곽: 긴 쪽 50+14+0.7, 짧은 쪽 56.144
+    assert s.isValid() and abs(bb.xlen - 64.7) < 0.01 and abs(bb.ylen - 56.144) < 0.01, (bb.xlen, bb.ylen)
+    # 4개 원호 중앙 눈금 (볼록 ±X, 오목 ±Y)
+    k = 50 / 2 ** 0.5   # 오목 원 중심 거리
+    for (mx, my), (nx, ny) in (((R, 0), (1, 0)), ((-R, 0), (-1, 0)), ((0, k - R), (0, 1)), ((0, R - k), (0, -1))):
+        assert s.isInside(cq.Vector(mx + nx * 1.5, my + ny * 1.5, 1))
+        assert not s.isInside(cq.Vector(mx + nx * 3, my + ny * 3, 1))
+    # 로고 홈: 오른쪽 볼록면 중앙에서 안쪽 1.5 는 비고, 2.5 는 차 있음
+    x = R + (7.35 + 5) / 2   # 몸체 면 중간 높이(z=-12.5)의 바깥 위치
+    s2 = build("apple_core", 50, None, "50", logo=True)
+    assert s.isInside(cq.Vector(x - 1.5, 0, -12.5)) and not s2.isInside(cq.Vector(x - 1.5, 0, -12.5))
+    assert s2.isInside(cq.Vector(x - 2.5, 0, -12.5))
+    assert c.post("/make", data={"shape": "apple_core", "a": "20"}).status_code == 400   # 너무 작으면 오목 원호가 사라짐
+    r = c.post("/make", data={"shape": "apple_core", "a": "50", "fmt": "stl"})
+    assert r.status_code == 200 and 'filename="50_apple_core.stl"' in r.headers["content-disposition"]

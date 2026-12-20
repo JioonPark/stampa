@@ -34,6 +34,7 @@ button:disabled{opacity:.5;cursor:default}
 <option value="pentagon">정오각형</option>
 <option value="hexagon" selected>정육각형</option>
 <option value="twisted_hexagon">변형헥사곤</option>
+<option value="apple_core">애플코어 (스풀)</option>
 <option value="heptagon">정칠각형</option>
 <option value="octagon">정팔각형</option>
 <option value="rectangle">직사각형</option>
@@ -77,6 +78,7 @@ function upd(){const v=sh.value;updMulti();
  if(v==='rectangle'){la.textContent='가로 (mm)';lb.textContent='세로 (mm)';bw.style.display='';b.required=true}
  else if(v==='right_triangle'){la.textContent='밑변 (mm)';lb.textContent='높이 (mm)';bw.style.display='';b.required=true}
  else if(v==='right_isosceles'){la.textContent='빗변이 아닌 변의 길이 (mm)';bw.style.display='none';b.required=false}
+ else if(v==='apple_core'){la.textContent='긴 쪽 길이 (mm)';bw.style.display='none';b.required=false}
  else{la.textContent='한 변 길이 (mm)';bw.style.display='none';b.required=false}}
 sh.onchange=upd;upd();
 

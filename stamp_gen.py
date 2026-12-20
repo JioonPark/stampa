@@ -16,6 +16,7 @@
   right_triangle(직각삼각형 a=밑변 b=높이)
   right_isosceles(직각이등변삼각형 a=빗변이 아닌 변의 길이)
   twisted_hexagon(변형헥사곤: 6변 모두 a, 좌우 끝 90°, 나머지 135°)
+  apple_core(애플코어/스풀: 볼록 원호 2 + 오목 원호 2, 모두 반지름 a/2, a=긴 쪽 길이)
 
 기준 22mm 정육각형 STP(라이노 제작본)에서 측정한 치수를 그대로 사용합니다.
 """
@@ -189,7 +190,67 @@ def cells(shape, a, b, count):
     return C, nx * px - 2 * SEAM, ny * py - 2 * SEAM
 
 
+def apple_core_wire(a, d, z, r=0.0):
+    """애플코어 완성선을 d 만큼 오프셋(모서리 날카롭게)한 와이어, r>0 이면 모서리 R
+    완성선: 반지름 a/2 원(볼록 좌우)에서 중심 (0, ±a/√2) 반지름 a/2 원(오목 위아래)을 뺀 모양 (기준: silpae.3dm)"""
+    R, c = a / 2, a / math.sqrt(2)
+    Rv, Rc = R + d - r, R - d + r          # 볼록 원호는 커지고 오목 원호는 작아짐
+    y = (Rv * Rv - Rc * Rc + c * c) / (2 * c)   # 두 원의 교점 = 모서리
+    x = math.sqrt(Rv * Rv - y * y)
+    V = cq.Vector
+    pts = [(x, -y), (x, y), (-x, y), (-x, -y)]   # 오른쪽 아래부터 반시계
+    mids = [(Rv, 0), (0, c - Rc), (-Rv, 0), (0, -(c - Rc))]
+    W = cq.Wire.assembleEdges([cq.Edge.makeThreePointArc(V(*pts[k], z), V(*mids[k], z), V(*pts[(k + 1) % 4], z))
+                               for k in range(4)])
+    return W.offset2D(r, "arc")[0] if r > 0 else W
+
+
+def build_apple_core(a, label=None, logo=False):
+    """애플코어: 곡선 4변. 시접·선·눈금·몸체·구멍·숫자·로고 규칙은 다각형과 같음"""
+    R, c = a / 2, a / math.sqrt(2)
+    # 가장 바깥 오프셋(숫자 두께까지)에서도 오목 원호가 남아야 함: 2*d < a/√2
+    a_min = 2 * math.sqrt(2) * (SEAM + LINE_W / 2 + TEXT_D)
+    if a <= a_min:
+        raise ValueError(f"애플코어는 긴 쪽 길이가 {a_min:.1f}mm 보다 커야 합니다")
+    w = lambda d, z=0.0, r=0.0: apple_core_wire(a, d, z, r)
+
+    def band(d):   # 오프셋 d 선을 중심으로 폭 0.7, 높이 2
+        return prism(w(d + LINE_W / 2), LINE_H, w(d - LINE_W / 2))
+
+    def loft(d0, d1, r0=0.0, r1=0.0):   # z=0 에서 d0, z=-25 에서 d1 인 몸체 바깥 형태
+        return cq.Solid.makeLoft([w(d1, -BODY_H, r1), w(d0, 0, r0)], True)
+
+    body = loft(SEAM + LINE_W / 2, OUT_BOTTOM, EPS, OUT_FILLET)
+    solid = body.fuse(band(SEAM)).fuse(band(0))
+    # 변 중앙 눈금: 원호 중앙에서 바깥 법선 방향 2mm
+    for (mx, my), (nx, ny) in (((R, 0), (1, 0)), ((0, c - R), (0, 1)),
+                               ((-R, 0), (-1, 0)), ((0, R - c), (0, -1))):
+        h = LINE_W / 2
+        pts = [(mx - ny * s * h + nx * t, my + nx * s * h + ny * t) for s, t in ((-1, 0), (1, 0), (1, TICK_LEN), (-1, TICK_LEN))]
+        solid = solid.fuse(prism(poly_wire(pts, 0), LINE_H))
+    # 관통 구멍: z=0 완성선-0.35 -> z=-25 완성선+2, 위로 수직
+    zb = -BODY_H - 1
+    d_bot = -LINE_W / 2 + (IN_BOTTOM + LINE_W / 2) * (-zb / BODY_H)
+    hole = cq.Solid.makeLoft([w(d_bot, zb), w(-LINE_W / 2)], True)
+    hole = hole.fuse(prism(w(-LINE_W / 2, -0.01), LINE_H + 1))
+    solid = solid.cut(hole)
+
+    def frame(sx):   # 볼록 면(sx=-1 왼쪽, +1 오른쪽) 좌표계. 하단 폭은 몸체 하단 모서리 사이 거리
+        bot = w(OUT_BOTTOM - SEAM)
+        ys = [v.Y for v in bot.Vertices()]
+        return face_frame(cq.Vector(sx * (R + SEAM + LINE_W / 2), 0, 0), cq.Vector(sx * (R + OUT_BOTTOM), 0, -BODY_H),
+                          cq.Vector(sx, 0, 0), max(ys) - min(ys))
+    # 숫자: 왼쪽 볼록 면, 로고: 오른쪽 볼록 면 (기준 50.stl)
+    if label:
+        solid = add_label(solid, None, None, label, None, frame(-1), loft(SEAM + LINE_W / 2 + TEXT_D, OUT_BOTTOM + TEXT_D))
+    if logo:
+        solid = add_logo(solid, None, None, None, frame(1), loft(SEAM + LINE_W / 2 - LOGO_D, OUT_BOTTOM - LOGO_D))
+    return solid.clean()
+
+
 def build(shape, a, b=None, label=None, logo=False, count=1):
+    if shape.lower() == "apple_core":
+        return build_apple_core(a, label, logo)
     P = base_polygon(shape, a, b)
     n = len(P)
     N = normals(P)
@@ -284,9 +345,13 @@ def side_frame(N, T, i):
     t0 = cq.Vector((top[k][0] + top[k2][0]) / 2, (top[k][1] + top[k2][1]) / 2, 0)
     b0 = cq.Vector((bot[k][0] + bot[k2][0]) / 2, (bot[k][1] + bot[k2][1]) / 2, -BODY_H)
     bot_len = math.hypot(bot[k2][0] - bot[k][0], bot[k2][1] - bot[k][1])
+    return face_frame(t0, b0, cq.Vector(N[i][0], N[i][1], 0), bot_len)
+
+
+def face_frame(t0, b0, nrm, bot_len):
+    """몸체 면의 위(z=0)·아래(z=-25) 중앙점과 수평 바깥 법선으로 면 좌표계 계산"""
     center = t0.add(b0).multiply(0.5)
     up = t0.sub(b0).normalized()             # 몸체 하단 -> 찍는 면(선 쪽) 방향
-    nrm = cq.Vector(N[i][0], N[i][1], 0)
     edge = up.cross(nrm).normalized()
     normal = edge.cross(up).normalized()
     if normal.dot(nrm) < 0:
@@ -295,13 +360,16 @@ def side_frame(N, T, i):
     return center, normal, up, xdir, bot_len
 
 
-def add_logo(solid, N, T, i):
-    """로고 홈: 면 중앙에 스타디움형(폭 6.8, 높이 20.72, 양끝 R3.4)을 수평으로 투영, 경사면 수직 깊이 2"""
-    center, normal, up, xdir, _ = side_frame(N, T, i)
-    nrm = cq.Vector(N[i][0], N[i][1], 0)
+def add_logo(solid, N, T, i, frame=None, core=None):
+    """로고 홈: 면 중앙에 스타디움형(폭 6.8, 높이 20.72, 양끝 R3.4)을 수평으로 투영, 경사면 수직 깊이 2
+    곡면은 frame(면 좌표계)과 core(몸체를 2mm 안쪽으로 줄인 솔리드)를 주면 바닥이 곡면을 따라감"""
+    center, normal, up, xdir, _ = frame or side_frame(N, T, i)
+    nrm = cq.Vector(normal.x, normal.y, 0).normalized()
     # 수직 평면 스케치를 수평 방향으로 밀어냄 (기준 파일과 같이 z 범위 유지)
     vplane = cq.Plane(origin=center.add(nrm.multiply(5)), xDir=xdir, normal=nrm.multiply(-1))
     slot = cq.Workplane(vplane).slot2D(LOGO_H, LOGO_W, angle=90).extrude(10).val()
+    if core is not None:
+        return solid.cut(slot.cut(core))
     # 바닥: 경사면을 안쪽으로 2mm 평행 이동한 면
     fplane = cq.Plane(origin=center.sub(normal.multiply(LOGO_D)), xDir=xdir, normal=normal)
     slab = cq.Workplane(fplane).rect(100, 100).extrude(10).val()
@@ -324,11 +392,14 @@ def fit_width(txt, W):
     return cq.Compound.makeCompound(parts)
 
 
-def add_label(solid, N, T, label, i):
-    center, normal, up, _, bot_len = side_frame(N, T, i)
+def add_label(solid, N, T, label, i, frame=None, shell=None):
+    """곡면은 frame(면 좌표계)과 shell(몸체를 0.7 키운 솔리드)을 주면 글자 윗면이 곡면을 따라감"""
+    center, normal, up, _, bot_len = frame or side_frame(N, T, i)
+    sink = 0.05 if shell is None else 2.0    # 곡면이 접평면에서 멀어지는 만큼 안쪽에서 시작
+    depth = TEXT_D + 0.05 if shell is None else sink + TEXT_D + 1
     # 찍는 면을 아래로 잡은 사용자 시점에서 바로 읽히도록 글자 위쪽 = 몸체 하단 쪽
     xdir = normal.cross(up).normalized()
-    plane = cq.Plane(origin=center.sub(normal.multiply(0.05)), xDir=xdir, normal=normal)
+    plane = cq.Plane(origin=center.sub(normal.multiply(sink)), xDir=xdir, normal=normal)
     kw = dict(halign="center", valign="center", combine=False)
     if FONT and os.path.isfile(FONT):
         kw["fontPath"] = FONT
@@ -336,12 +407,12 @@ def add_label(solid, N, T, label, i):
         kw["font"] = FONT
     probe = cq.Workplane("XY").text(label, 10, TEXT_D + 0.05, **kw).val()
     fs = 10 * TEXT_H / probe.BoundingBox().ylen   # 폰트 크기(em) -> 실제 글자 높이 TEXT_H
-    txt = cq.Workplane("XY").text(label, fs, TEXT_D + 0.05, **kw).val()
+    txt = cq.Workplane("XY").text(label, fs, depth, **kw).val()
     if txt.BoundingBox().xlen > bot_len - 4:
         txt = fit_width(txt, bot_len - 4)
     bb = txt.BoundingBox()
     txt = txt.translate(cq.Vector(-bb.center.x, -bb.center.y, 0)).moved(cq.Location(plane))
-    return solid.fuse(txt)
+    return solid.fuse(txt if shell is None else txt.intersect(shell))
 
 
 def fmt(v):
