@@ -416,9 +416,9 @@ def size_outline(label):
 
 
 def mark_glyphs(G, side, s, t):
-    """글자 윤곽 G(MARK 형식)를 변 side=(기준점, 바깥 법선, 원호 반지름|None)의 접선 위치 t 에 배율 s 로 놓은 좌표 (글자 위쪽 = 바깥)
+    """글자 윤곽 G(MARK 형식)를 변 side=(기준점, 바깥 법선, 원호 반지름|None, 옮길 수 있는 거리)의 접선 위치 t 에 배율 s 로 놓은 좌표 (글자 위쪽 = 바깥)
     원호 변은 글자마다 회전시켜 곡선을 따라가게 함"""
-    (mx, my), (nx, ny), R = side
+    (mx, my), (nx, ny), R, _ = side
     out = []
     for g in G:
         xs = [p[0] for seg in g[0] for p in seg]
@@ -467,7 +467,6 @@ def mark_place(solid, G, sides):
     """글자 윤곽 G 를 가장 크게 넣을 수 있는 (변, 배율, 위치). 같은 배율이면 sides 앞쪽 변, 변 중앙에 가까운 자리 우선"""
     ridge, floor = outline_segments(solid, LINE_H / 2), outline_segments(solid, -0.01)
     walls = np.concatenate([ridge, floor])   # floor 에는 먼저 넣은 로고 자리도 포함
-    reach = np.abs(ridge).max() * 1.5
 
     def points(side, s, t):   # 윤곽 표본점 (직선 구간은 0.2 이하 간격)
         out = []
@@ -482,13 +481,13 @@ def mark_place(solid, G, sides):
         return np.array(out)
 
     def ok(p):
-        return (inside(p, floor).all() and not inside(p, ridge).any() and distance(p, walls) >= MARK_GAP)
+        return (inside(p, floor).all() and not inside(p, ridge).any() and distance(p, walls) >= MARK_GAP - 1e-6)
 
-    shifts = sorted(np.arange(-reach, reach, 0.25), key=abs)
     for s in np.arange(1, MARK_MIN - 1e-9, -0.02):
         for side in sides:
             base = points(side, s, 0.0)
-            for t in shifts:
+            n = int(side[3] / 0.1)
+            for t in sorted(np.arange(-n, n + 1) * 0.1, key=abs):   # 변 정중앙(0)부터 바깥으로
                 if side[2] is None:   # 직선 변은 평행 이동
                     p = base + t * np.array([side[1][1], -side[1][0]])
                 else:
@@ -500,19 +499,22 @@ def mark_place(solid, G, sides):
 
 
 def add_mark(solid, shape, a, b=None, count=1):
-    """찍는 면 바닥에 "Stampa." 로고와, 그 맞은편에 사이즈 숫자를 인레이로 넣음
+    """찍는 면 바닥에 "Stampa." 로고와, 그 맞은편에 사이즈 숫자를 인레이로 넣음 (여러 칸이면 한 칸에만)
     (글자 자리를 판 몸체, 글자 Compound 또는 None, 로고 배율, 숫자 배율) 반환. 배율 0 = 자리가 좁아 생략"""
     if shape.lower() == "apple_core":
         # 볼록 원호 좌우 (오목 원호는 글자 위쪽이 서로 닿음)
-        sides, first = [((0, 0), (1, 0), a / 2), ((0, 0), (-1, 0), a / 2)], [0]
+        sides, first = [((0, 0), (1, 0), a / 2, a / 2), ((0, 0), (-1, 0), a / 2, a / 2)], [0]
         opposite = lambda i: 1 - i
     else:
-        P = base_polygon(shape, a, b)
-        if count > 1:
-            P = base_polygon("rectangle", *cells(shape.lower(), a, b, count)[1:])
+        # 여러 칸이면 한 칸에만 1칸짜리 스탬프와 똑같이 배치. 칸은 로고가 바로 읽히게 놓았을 때 맨 위(같으면 왼쪽) 칸
+        # 세로로 긴 직사각형은 로고 위쪽이 +X 이므로 오른쪽 끝 칸이 맨 위
+        right = -1 if (b or a) > a else 1
+        cx, cy = min(cells(shape.lower(), a, b, count)[0], key=lambda c: (-c[1], right * c[0]))
+        P = [(x + cx, y + cy) for x, y in base_polygon(shape, a, b)]
         N, n = normals(P), len(P)
-        sides = [(((P[i][0] + P[(i + 1) % n][0]) / 2, (P[i][1] + P[(i + 1) % n][1]) / 2), N[i], None) for i in range(n)]
         L = [math.dist(P[i], P[(i + 1) % n]) for i in range(n)]
+        sides = [(((P[i][0] + P[(i + 1) % n][0]) / 2, (P[i][1] + P[(i + 1) % n][1]) / 2), N[i], None, L[i] / 2 + SEAM)
+                 for i in range(n)]
         # 긴 변, 그다음 +Y 쪽 변 우선
         first = sorted(range(n), key=lambda i: (-round(L[i], 6), -round(N[i][1], 6), -N[i][0]))
         if shape.lower() == "twisted_hexagon":
