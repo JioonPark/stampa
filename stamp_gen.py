@@ -515,6 +515,8 @@ def add_mark(solid, shape, a, b=None, count=1):
         L = [math.dist(P[i], P[(i + 1) % n]) for i in range(n)]
         # 긴 변, 그다음 +Y 쪽 변 우선
         first = sorted(range(n), key=lambda i: (-round(L[i], 6), -round(N[i][1], 6), -N[i][0]))
+        if shape.lower() == "twisted_hexagon":
+            first = [4]   # 항상 윗변(숫자는 아랫변). 작은 크기에서 자리가 더 넓은 사선 변으로 가지 않게 고정
         opposite = lambda i: opposite_side(N, i)
     glyphs = []
 

@@ -215,6 +215,17 @@ def test_size_top_faces_outward():
     assert inner.Volume() < 0.45 * seven.Volume() and one.BoundingBox().xlen < bb.xlen
 
 
+def test_twisted_hexagon_mark_on_top_and_bottom():
+    """작은 크기에서도 로고는 윗변, 숫자는 아랫변 (자리가 더 넓은 사선 변으로 가지 않음)"""
+    import math
+    import cadquery as cq
+    from stamp_gen import add_mark, build
+    _, mark, scale, size = add_mark(build("twisted_hexagon", 10), "twisted_hexagon", 10)
+    k = 10 / math.sqrt(2)   # 윗변 y=k, 아랫변 y=-k
+    logo, digits = (cq.Compound.makeCompound(v).BoundingBox() for v in (mark.Solids()[:7], mark.Solids()[7:]))
+    assert logo.ymin > k and digits.ymax < -k and scale > 0.8 and size == 1
+
+
 def test_mark_export():
     import struct
     import numpy as np
