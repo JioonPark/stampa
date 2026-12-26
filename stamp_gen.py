@@ -39,7 +39,7 @@ BODY_H = 25.0         # 몸체 높이
 OUT_BOTTOM = 5.0      # 몸체 바깥면 하단 오프셋 (완성선 기준)
 OUT_FILLET = 2.0      # 몸체 바깥면 하단 모서리 R
 IN_BOTTOM = 2.0       # 관통 구멍 하단 오프셋 (완성선 기준)
-TICK_LEN = 2.0        # 변 중앙 눈금 길이 (완성선에서 바깥쪽)
+TICK_LEN = 3.0        # 변 중앙 눈금 길이 (완성선에서 바깥쪽)
 RIB_MIN_SIDE = 80.0   # 사각형·변형헥사곤 긴 변이 이 이상이면 보조선 3개를 시접선까지 연결
 TEXT_H = 12.0         # 측면 숫자(선택) 실제 글자 높이 (글자 외곽 기준. 자간을 최소로 줄여도 넘칠 때만 축소)
 TEXT_GAP_MIN = 0.4    # 면이 좁을 때 줄일 수 있는 최소 자간 (글자 외곽 사이)
@@ -48,7 +48,7 @@ LOGO_W = 6.8          # 로고 홈 폭 (양끝 R = 폭/2)
 LOGO_H = 20.72        # 로고 홈 높이 (수직 투영, 몸체 높이 중앙 기준)
 LOGO_D = 2.0          # 로고 홈 깊이 (경사면에 수직)
 MARK_D = 0.4          # "Stampa." 로고 인레이 깊이 (0.2 레이어 2층, 윗면은 z=0 바닥과 같은 높이)
-MARK_Y = 2.2          # 완성선에서 로고 글자 바닥까지 (눈금 끝 2.0 바로 바깥)
+MARK_H = 4.2          # 로고 대문자·사이즈 숫자 높이 (완성선과 시접선 한가운데에 놓음)
 MARK_GAP = 0.15       # 로고와 돌출선(시접선·완성선·눈금·보조선) 사이 최소 여유
 MARK_MIN = 0.6        # 자리가 좁을 때 줄일 수 있는 최소 배율. 이보다 작아야 하면 생략
 SIZE_GAP = 0.6        # 사이즈 숫자 글자 사이 간격
@@ -477,10 +477,37 @@ def size_outline(label):
     return [[[[(x0 + px - W / 2, py) for px, py in seg] for seg in c] for c in g] for x0, g in out]
 
 
-def mark_glyphs(G, side, s, t):
+def make_room(G, s, arc=False):
+    """눈금이 글자를 지나갈 틈을 원점에 낸 윤곽. 배율 s 로 줄여도 틈의 실제 폭은 같음
+    로고는 m 의 왼쪽 다리 사이(자간 유지, 두 다리 틈을 똑같이 넓힘), 숫자는 가운데에 가장 가까운 글자 사이"""
+    need = (LINE_W + 2 * MARK_GAP + 0.02 + (0.15 if arc else 0)) / s   # 원호 변은 글자가 기울어 여유 추가
+    if G is MARK:
+        l0, l1, r0, r1 = -0.6125, 0.2654, 1.1659, 2.0438   # m 의 왼쪽 틈, 오른쪽 틈 (stampa_logo.json)
+        w = max(0.0, need - (l1 - l0))
+        c = (l0 + l1 + w) / 2
+        # 틈 가운데를 경계로 오른쪽 점들을 w 씩 밀면 다리 굵기는 그대로이고 틈만 넓어짐
+        move = lambda i, x: x - c + w * ((x > (l0 + l1) / 2 + 0.01) + (x > (r0 + r1) / 2))
+    else:
+        E = [(min(X), max(X)) for X in ([p[0] for seg in g[0] for p in seg] for g in G)]
+        if len(G) < 2:
+            return G   # 한 자리는 가를 수 없어 눈금 옆에 놓임
+        k = min(range(1, len(G)), key=lambda i: abs(E[i - 1][1] + E[i][0]))
+        move = lambda i, x: x + (-need / 2 - E[k - 1][1] if i < k else need / 2 - E[k][0])
+    return [[[[(move(i, x), y) for x, y in seg] for seg in c] for c in g] for i, g in enumerate(G)]
+
+
+def mark_base(s, above=False):
+    """완성선에서 글자 바닥까지. 기본은 상하 중앙, above 면 눈금 끝 바로 바깥"""
+    return TICK_LEN + 0.2 if above else (SEAM - s * MARK_H) / 2
+
+
+def mark_glyphs(G, side, s, t, above=False):
     """글자 윤곽 G(MARK 형식)를 변 side=(기준점, 바깥 법선, 원호 반지름|None, 옮길 수 있는 거리)의 접선 위치 t 에 배율 s 로 놓은 좌표 (글자 위쪽 = 바깥)
     원호 변은 글자마다 회전시켜 곡선을 따라가게 함"""
     (mx, my), (nx, ny), R, _ = side
+    y0 = mark_base(s, above)
+    if not above:
+        G = make_room(G, s, R is not None)
     out = []
     for g in G:
         xs = [p[0] for seg in g[0] for p in seg]
@@ -488,9 +515,9 @@ def mark_glyphs(G, side, s, t):
         d = t + s * xc
         if R is None:
             ux, uy, vx, vy = ny, -nx, nx, ny
-            ox, oy = mx + ux * d + vx * MARK_Y, my + uy * d + vy * MARK_Y
+            ox, oy = mx + ux * d + vx * y0, my + uy * d + vy * y0
         else:
-            r = R + MARK_Y
+            r = R + y0
             f = math.atan2(ny, nx) - d / r
             vx, vy = math.cos(f), math.sin(f)
             ux, uy = vy, -vx
@@ -507,7 +534,7 @@ def outline_segments(solid, z):
         n = 1 if e.geomType() == "LINE" or e.Length() < 0.1 else 48
         p = [e.positionAt(k / n) for k in range(n + 1)]
         out += [((p[k].x, p[k].y), (p[k + 1].x, p[k + 1].y)) for k in range(n)]
-    return np.array(out)
+    return np.round(out, 9)   # 이어지는 선분의 끝점이 1e-14 씩 어긋나면 inside 판정이 뒤집힘
 
 
 def inside(pts, seg):
@@ -525,14 +552,14 @@ def distance(pts, seg):
     return np.hypot(*(w - k[..., None] * v).transpose(2, 0, 1)).min()
 
 
-def mark_place(solid, G, sides):
+def mark_place(solid, G, sides, above=False):
     """글자 윤곽 G 를 가장 크게 넣을 수 있는 (변, 배율, 위치). 같은 배율이면 sides 앞쪽 변, 변 중앙에 가까운 자리 우선"""
     ridge, floor = outline_segments(solid, LINE_H / 2), outline_segments(solid, -0.01)
     walls = np.concatenate([ridge, floor])   # floor 에는 먼저 넣은 로고 자리도 포함
 
     def points(side, s, t):   # 윤곽 표본점 (직선 구간은 0.2 이하 간격)
         out = []
-        for g in mark_glyphs(G, side, s, t):
+        for g in mark_glyphs(G, side, s, t, above):
             for c in g:
                 for k, seg in enumerate(c):
                     q = c[(k + 1) % len(c)][0]
@@ -553,7 +580,7 @@ def mark_place(solid, G, sides):
                 if side[2] is None:   # 직선 변은 평행 이동
                     p = base + t * np.array([side[1][1], -side[1][0]])
                 else:
-                    f = -t / (side[2] + MARK_Y)
+                    f = -t / (side[2] + mark_base(s, above))
                     p = base @ np.array([[math.cos(f), math.sin(f)], [-math.sin(f), math.cos(f)]])
                 if ok(p[::15]) and ok(p):
                     return side, float(s), float(t)
@@ -585,14 +612,14 @@ def add_mark(solid, shape, a, b=None, count=1, number=True):
         opposite = lambda i: opposite_side(N, i)
     glyphs = []
 
-    def put(G, order):
+    def put(G, order, above=False):
         """G 를 order 의 변 중 한 곳에 새기고 (변 번호, 배율) 반환"""
         nonlocal solid
-        found = mark_place(solid, G, [sides[i] for i in order])
+        found = mark_place(solid, G, [sides[i] for i in order], above)
         if found is None:
             return None, 0.0
         new = []
-        for g in mark_glyphs(G, *found):
+        for g in mark_glyphs(G, *found, above):
             wires = []
             for c in g:
                 V = [[cq.Vector(x, y, -MARK_D) for x, y in seg] for seg in c]
@@ -609,7 +636,10 @@ def add_mark(solid, shape, a, b=None, count=1, number=True):
     if count > 1 and b and a != b:   # 여러 칸 직사각형: 숫자는 반대쪽 끝 칸의 바깥 긴 변 (정사각형은 로고와 같은 칸)
         (mx, my), *rest = sides[opp]
         sides[opp] = ((mx - 2 * cx, my - 2 * cy), *rest)
-    size_scale = put(size_outline(size_label(a, b)), [opp])[1] if number else None
+    size_scale = None
+    if number:   # 긴 표기는 눈금 양쪽으로 가르면 자리가 모자랄 수 있음 -> 그때만 눈금 바깥에 얹음
+        G = size_outline(size_label(a, b))
+        size_scale = put(G, [opp])[1] or put(G, [opp], above=True)[1]
     return solid, cq.Compound.makeCompound(glyphs) if glyphs else None, logo_scale, size_scale
 
 
