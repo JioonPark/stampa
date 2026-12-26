@@ -39,7 +39,7 @@ BODY_H = 25.0         # 몸체 높이
 OUT_BOTTOM = 5.0      # 몸체 바깥면 하단 오프셋 (완성선 기준)
 OUT_FILLET = 2.0      # 몸체 바깥면 하단 모서리 R
 IN_BOTTOM = 2.0       # 관통 구멍 하단 오프셋 (완성선 기준)
-TICK_LEN = 3.0        # 변 중앙 눈금 길이 (완성선에서 바깥쪽)
+TICK_LEN = 2.5        # 변 중앙 눈금 길이 (완성선에서 바깥쪽)
 RIB_MIN_SIDE = 80.0   # 사각형·변형헥사곤 긴 변이 이 이상이면 보조선 3개를 시접선까지 연결
 TEXT_H = 12.0         # 측면 숫자(선택) 실제 글자 높이 (글자 외곽 기준. 자간을 최소로 줄여도 넘칠 때만 축소)
 TEXT_GAP_MIN = 0.4    # 면이 좁을 때 줄일 수 있는 최소 자간 (글자 외곽 사이)
@@ -266,6 +266,11 @@ def build_apple_core(a, logo=False, label=None):
     return solid.clean()
 
 
+def has_ribs(shape, a, b=None):
+    """변 중앙 눈금 대신 시접선까지 잇는 보조선을 넣는 크기인지"""
+    return shape.lower() in ("square", "rectangle", "twisted_hexagon") and max(a, b or a) >= RIB_MIN_SIDE
+
+
 def build(shape, a, b=None, logo=False, count=1, label=None):
     """찍는 면 글자를 뺀 스탬프 솔리드. label 을 주면 옆면에 숫자를 돌출 (찍는 면 글자는 add_mark)"""
     if shape.lower() == "apple_core":
@@ -285,7 +290,7 @@ def build(shape, a, b=None, logo=False, count=1, label=None):
 
     # 시접선: 폭 0.7, 높이 2
     solid = body.fuse(prism(w_top, LINE_H, poly_wire(offset(T, -LINE_W / 2), 0)))
-    big = shape.lower() in ("square", "rectangle", "twisted_hexagon") and max(a, b or a) >= RIB_MIN_SIDE
+    big = has_ribs(shape, a, b)
     for cx, cy in C:
         Pk = [(x + cx, y + cy) for x, y in P]
         if count > 1:   # 칸마다 시접선: 이웃 칸과 겹치는 선이 칸 사이 공유 시접선이 됨
@@ -477,9 +482,13 @@ def size_outline(label):
     return [[[[(x0 + px - W / 2, py) for px, py in seg] for seg in c] for c in g] for x0, g in out]
 
 
-def make_room(G, s, arc=False):
+def make_room(G, s, arc=False, at=None):
     """눈금이 글자를 지나갈 틈을 원점에 낸 윤곽. 배율 s 로 줄여도 틈의 실제 폭은 같음
-    로고는 m 의 왼쪽 다리 사이(자간 유지, 두 다리 틈을 똑같이 넓힘), 숫자는 가운데에 가장 가까운 글자 사이"""
+    로고는 m 의 왼쪽 다리 사이(자간 유지, 두 다리 틈을 똑같이 넓힘), 숫자는 가운데에 가장 가까운 글자 사이
+    at=k 면 틈을 내지 않고 k 번째 글자 X 의 아래쪽 V 끝만 원점에 맞춤 (눈금이 X 위에 조금 겹침, 사용자 확정)"""
+    if at is not None:
+        c = G[at][0][10][0][0]   # X 의 점 10 = 아래쪽 V 끝 (stampa_digits.json)
+        return [[[[(x - c, y) for x, y in seg] for seg in c_] for c_ in g] for g in G]
     need = (LINE_W + 2 * MARK_GAP + 0.02 + (0.15 if arc else 0)) / s   # 원호 변은 글자가 기울어 여유 추가
     if G is MARK:
         l0, l1, r0, r1 = -0.6125, 0.2654, 1.1659, 2.0438   # m 의 왼쪽 틈, 오른쪽 틈 (stampa_logo.json)
@@ -501,13 +510,13 @@ def mark_base(s, above=False):
     return TICK_LEN + 0.2 if above else (SEAM - s * MARK_H) / 2
 
 
-def mark_glyphs(G, side, s, t, above=False):
+def mark_glyphs(G, side, s, t, above=False, at=None):
     """글자 윤곽 G(MARK 형식)를 변 side=(기준점, 바깥 법선, 원호 반지름|None, 옮길 수 있는 거리)의 접선 위치 t 에 배율 s 로 놓은 좌표 (글자 위쪽 = 바깥)
     원호 변은 글자마다 회전시켜 곡선을 따라가게 함"""
     (mx, my), (nx, ny), R, _ = side
     y0 = mark_base(s, above)
     if not above:
-        G = make_room(G, s, R is not None)
+        G = make_room(G, s, R is not None, at)
     out = []
     for g in G:
         xs = [p[0] for seg in g[0] for p in seg]
@@ -552,14 +561,15 @@ def distance(pts, seg):
     return np.hypot(*(w - k[..., None] * v).transpose(2, 0, 1)).min()
 
 
-def mark_place(solid, G, sides, above=False):
-    """글자 윤곽 G 를 가장 크게 넣을 수 있는 (변, 배율, 위치). 같은 배율이면 sides 앞쪽 변, 변 중앙에 가까운 자리 우선"""
+def mark_place(solid, G, sides, above=False, at=None):
+    """글자 윤곽 G 를 가장 크게 넣을 수 있는 (변, 배율, 위치). 같은 배율이면 sides 앞쪽 변, 변 중앙에 가까운 자리 우선
+    at 이면 변 정중앙만 보고, 눈금과 겹치는 점은 검사하지 않음"""
     ridge, floor = outline_segments(solid, LINE_H / 2), outline_segments(solid, -0.01)
     walls = np.concatenate([ridge, floor])   # floor 에는 먼저 넣은 로고 자리도 포함
 
     def points(side, s, t):   # 윤곽 표본점 (직선 구간은 0.2 이하 간격)
         out = []
-        for g in mark_glyphs(G, side, s, t, above):
+        for g in mark_glyphs(G, side, s, t, above, at):
             for c in g:
                 for k, seg in enumerate(c):
                     q = c[(k + 1) % len(c)][0]
@@ -567,7 +577,12 @@ def mark_place(solid, G, sides, above=False):
                     for u in np.arange(n) / n:
                         w = ((1 - u, u) if len(seg) == 1 else ((1 - u) ** 2, 2 * u * (1 - u), u * u))
                         out.append([sum(k * p[i] for k, p in zip(w, [*seg, q])) for i in (0, 1)])
-        return np.array(out)
+        out = np.array(out)
+        if at is not None:
+            (nx, ny), q = side[1], out - side[0]
+            near = MARK_GAP + 0.01
+            out = out[(abs(q @ (ny, -nx)) > LINE_W / 2 + near) | (q @ (nx, ny) > TICK_LEN + near)]
+        return out
 
     def ok(p):
         return (inside(p, floor).all() and not inside(p, ridge).any() and distance(p, walls) >= MARK_GAP - 1e-6)
@@ -575,7 +590,7 @@ def mark_place(solid, G, sides, above=False):
     for s in np.arange(1, MARK_MIN - 1e-9, -0.02):
         for side in sides:
             base = points(side, s, 0.0)
-            n = int(side[3] / 0.1)
+            n = 0 if at is not None else int(side[3] / 0.1)
             for t in sorted(np.arange(-n, n + 1) * 0.1, key=abs):   # 변 정중앙(0)부터 바깥으로
                 if side[2] is None:   # 직선 변은 평행 이동
                     p = base + t * np.array([side[1][1], -side[1][0]])
@@ -612,14 +627,14 @@ def add_mark(solid, shape, a, b=None, count=1, number=True):
         opposite = lambda i: opposite_side(N, i)
     glyphs = []
 
-    def put(G, order, above=False):
+    def put(G, order, above=False, at=None):
         """G 를 order 의 변 중 한 곳에 새기고 (변 번호, 배율) 반환"""
         nonlocal solid
-        found = mark_place(solid, G, [sides[i] for i in order], above)
+        found = mark_place(solid, G, [sides[i] for i in order], above, at)
         if found is None:
             return None, 0.0
         new = []
-        for g in mark_glyphs(G, *found, above):
+        for g in mark_glyphs(G, *found, above, at):
             wires = []
             for c in g:
                 V = [[cq.Vector(x, y, -MARK_D) for x, y in seg] for seg in c]
@@ -638,8 +653,12 @@ def add_mark(solid, shape, a, b=None, count=1, number=True):
         sides[opp] = ((mx - 2 * cx, my - 2 * cy), *rest)
     size_scale = None
     if number:   # 긴 표기는 눈금 양쪽으로 가르면 자리가 모자랄 수 있음 -> 그때만 눈금 바깥에 얹음
-        G = size_outline(size_label(a, b))
-        size_scale = put(G, [opp])[1] or put(G, [opp], above=True)[1]
+        label = size_label(a, b)
+        G = size_outline(label)
+        size_scale = 0.0
+        if "X" in label and not has_ribs(shape, a, b):   # 보조선은 시접선까지 이어져 X 를 통째로 가로지르므로 글자 사이로
+            size_scale = put(G, [opp], at=label.index("X"))[1]
+        size_scale = size_scale or put(G, [opp])[1] or put(G, [opp], above=True)[1]
     return solid, cq.Compound.makeCompound(glyphs) if glyphs else None, logo_scale, size_scale
 
 

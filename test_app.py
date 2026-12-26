@@ -44,10 +44,10 @@ def test_square_80_ribs_reach_seam():
         return cq.Workplane().add(s).section(1.0).val().Area()
 
     # 80 이상: 변당 보조선 3개가 완성선~시접선 7mm 틈을 채움 (첨부 square80 기준)
-    # 79: 중앙 3mm 눈금 1개뿐 → 차이는 대략 12개*6.3*0.7 - 4개*2.65*0.7
+    # 79: 중앙 2.5mm 눈금 1개뿐 → 차이는 대략 12개*6.3*0.7 - 4개*2.15*0.7
     d = ridge_area(build("square", 80)) - ridge_area(build("square", 79))
     lines = 4 * 0.7 * 2  # 변 1mm 증가 → 둘레 4mm, 완성선+시접선
-    assert abs(d - lines - (12 * 6.3 - 4 * 2.65) * 0.7) < 0.5, d
+    assert abs(d - lines - (12 * 6.3 - 4 * 2.15) * 0.7) < 0.5, d
     assert ridge_area(build("rectangle", 80, 30)) > ridge_area(build("rectangle", 79, 30)) + 40
 
 
@@ -99,10 +99,10 @@ def test_twisted_hexagon():
     # 시접 7 날카로운 오프셋 + 선 반폭 0.35: 위아래 변은 수평, 좌우 끝 90° 모서리는 7√2
     assert s.isValid() and abs(bb.ylen - 2 * (k + 7.35)) < 0.01, bb.ylen
     assert abs(bb.xlen - 2 * (9 + k + 7.35 * math.sqrt(2))) < 0.01, bb.xlen
-    # 6변 모두 중앙 눈금(완성선 바깥 3mm), 1/4 지점엔 없음
+    # 6변 모두 중앙 눈금(완성선 바깥 2.5mm), 1/4 지점엔 없음
     for i, (nx, ny) in enumerate(normals(P)):
         (x1, y1), (x2, y2) = P[i], P[(i + 1) % n]
-        for f, d, want in ((0.5, 2.9, True), (0.5, 3.1, False), (0.25, 1.5, False)):
+        for f, d, want in ((0.5, 2.4, True), (0.5, 2.6, False), (0.25, 1.5, False)):
             p = cq.Vector(x1 + (x2 - x1) * f + nx * d, y1 + (y2 - y1) * f + ny * d, 1)
             assert s.isInside(p) == want, (i, f, d)
     # 80 이상: 사각형과 같이 변마다 1/4·1/2·3/4 보조선이 시접선까지
@@ -129,8 +129,8 @@ def test_apple_core():
     # 4개 원호 중앙 눈금 (볼록 ±X, 오목 ±Y)
     k = 50 / 2 ** 0.5   # 오목 원 중심 거리
     for (mx, my), (nx, ny) in (((R, 0), (1, 0)), ((-R, 0), (-1, 0)), ((0, k - R), (0, 1)), ((0, R - k), (0, -1))):
-        assert s.isInside(cq.Vector(mx + nx * 2.9, my + ny * 2.9, 1))
-        assert not s.isInside(cq.Vector(mx + nx * 3.1, my + ny * 3.1, 1))
+        assert s.isInside(cq.Vector(mx + nx * 2.4, my + ny * 2.4, 1))
+        assert not s.isInside(cq.Vector(mx + nx * 2.6, my + ny * 2.6, 1))
     # 로고 홈: 오른쪽 볼록면 중앙에서 안쪽 1.5 는 비고, 2.5 는 차 있음
     x = R + (7.35 + 5) / 2   # 몸체 면 중간 높이(z=-12.5)의 바깥 위치
     s2 = build("apple_core", 50, logo=True)
@@ -162,9 +162,9 @@ def test_triangle_hole_bottom_cut():
     from stamp_gen import base_polygon, offset, seam_outline
     T5 = offset(seam_outline("triangle", base_polygon("triangle", 35)), -5)
     assert all(any(abs(x - p) < 0.01 and abs(y - q) < 0.01 for p, q in h) for x, y in T5), (T5, h)
-    # 눈금은 표준 3mm (완성선 중심에서 바깥쪽)
+    # 눈금은 표준 2.5mm (완성선 중심에서 바깥쪽)
     r = 35 / (2 * 3 ** 0.5)
-    assert s.isInside(cq.Vector(0, -r - 2.9, 1)) and not s.isInside(cq.Vector(0, -r - 3.1, 1))
+    assert s.isInside(cq.Vector(0, -r - 2.4, 1)) and not s.isInside(cq.Vector(0, -r - 2.6, 1))
 
 
 def test_side_has_no_text():
@@ -207,7 +207,9 @@ def test_stampa_mark():
         assert abs(s.Volume() - body.Volume() - mark.Volume()) < 0.01 and body.intersect(mark).Volume() < 1e-3
         # 돌출선과의 간격: 실제 형상끼리 측정
         ridge = cq.Workplane().add(s).section(1.0).val()
-        assert mark.moved(cq.Location(cq.Vector(0, 0, 1))).distance(ridge) > MARK_GAP - 0.03, shape
+        label = size_label(a, b)
+        apart = [g for i, g in enumerate(mark.Solids()) if "X" not in label or i != 7 + label.index("X")]   # X 는 눈금과 겹쳐도 됨
+        assert cq.Compound.makeCompound(apart).moved(cq.Location(cq.Vector(0, 0, 1))).distance(ridge) > MARK_GAP - 0.03, shape
         # 로고(앞 7개)와 숫자는 서로 맞은편
         logo, digits = (cq.Compound.makeCompound(v).Center() for v in (mark.Solids()[:7], mark.Solids()[7:]))
         assert logo.x * digits.x + logo.y * digits.y < 0, shape
@@ -235,7 +237,18 @@ def test_mark_centered_with_tick_through():
     # 직각이등변 31.11: 단면 좌표의 미세 오차로 숫자가 7mm 옆으로 밀리던 경우
     _, mark, *_ = add_mark(build("right_isosceles", 31.11), "right_isosceles", 31.11)
     assert abs(group(mark.Solids()[7:]).center.x - (31.11 / 2 - 31.11 / 3)) < 1.5
-    # 긴 소수 표기는 가르면 들어가지 않으므로 눈금 바깥에 얹어 남김
+    # 치수에 X 가 있으면 X 모양은 그대로 두고 아래쪽 V 끝을 눈금에 맞춤 (상하 중앙, 원래 크기)
+    for shape, a, b, tick, bottom in (("rectangle", 30, 10, 0, 5), ("rectangle", 50, 25, 0, 12.5),
+                                      ("right_triangle", 40, 30, 20 - 40 / 3, 10)):
+        body, mark, _, k = add_mark(build(shape, a, b), shape, a, b)
+        X = mark.Solids()[9].BoundingBox()
+        assert body.isValid() and len(body.Solids()) == 1 and k == 1, shape
+        assert abs(X.center.x - tick) < 0.05 and abs(X.xlen - 4.248) < 0.01, (shape, X.center.x, X.xlen)
+        assert abs(X.center.y + bottom + SEAM / 2) < 0.02, shape
+    # 80 이상은 보조선이 시접선까지 이어지므로 X 를 피해 글자 사이로
+    _, mark, _, k = add_mark(build("rectangle", 80, 30), "rectangle", 80, 30)
+    assert k == 1 and abs(mark.Solids()[9].BoundingBox().center.x) > 0.5
+    # 긴 소수 표기도 생략되지 않음
     assert add_mark(build("rectangle", 10.75, 10.25), "rectangle", 10.75, 10.25)[3] >= 0.6
 
 
