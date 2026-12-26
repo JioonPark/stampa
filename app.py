@@ -83,6 +83,7 @@ def make(shape: str = Form(...), a: float = Form(...),
     if count != 1 and count not in g.MULTI.get(shape, ()):
         return bad(f"{shape} 는 {count}칸 붙이기를 지원하지 않습니다")
 
+    a, b = g.ordered(shape, a, b)
     logo = logo == "1"
     name = f"{g.size_label(a, b)}_{shape}{f'_x{count}' if count > 1 else ''}{'_logo' if logo else ''}.{fmt}"
     try:

@@ -399,8 +399,14 @@ MARK = json.loads(Path(__file__).with_name("stampa_logo.json").read_text())
 DIGITS = json.loads(Path(__file__).with_name("stampa_digits.json").read_text())
 
 
+def ordered(shape, a, b=None):
+    """직사각형은 입력 순서와 관계없이 (긴 변, 짧은 변). 10,30 과 30,10 이 완전히 같은 스탬프가 됨
+    직각삼각형은 두 변을 바꾸면 좌우가 뒤집힌 다른 모양이므로 그대로 둠"""
+    return (max(a, b), min(a, b)) if shape.lower() == "rectangle" and b is not None else (a, b)
+
+
 def size_label(a, b=None):
-    """사이즈 표기: 22, 10X30"""
+    """사이즈 표기: 22, 30X10"""
     return fmt(a) if b is None else f"{fmt(a)}X{fmt(b)}"
 
 
@@ -568,6 +574,7 @@ def fmt(v):
 
 
 def make(shape, a, b=None, outdir="output", stl=True, logo=False):
+    a, b = ordered(shape, a, b)
     name = f"{size_label(a, b)}_{shape.replace(':', '')}" + ("_logo" if logo else "")
     s, mark, k_logo, k_size = add_mark(build(shape, a, b, logo), shape, a, b)
     os.makedirs(outdir, exist_ok=True)

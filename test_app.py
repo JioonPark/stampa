@@ -81,7 +81,7 @@ def test_multiple():
     assert abs(bb.xlen - bb.ylen) < 1.0 and 68.7 <= bb.ylen < 69.5
     assert holes(build("square", 20, count=2), -12) == 2
     r = c.post("/make", data={"shape": "rectangle", "a": "10", "b": "40", "count": "2", "fmt": "stl"})
-    assert r.status_code == 200 and 'filename="10X40_rectangle_x2.stl"' in r.headers["content-disposition"]
+    assert r.status_code == 200 and 'filename="40X10_rectangle_x2.stl"' in r.headers["content-disposition"]
 
 
 def test_twisted_hexagon():
@@ -240,6 +240,18 @@ def test_multi_mark_same_as_single():
             p, q = g.Center(), h.Center()
             k = -1 if shape == "rectangle" and i >= 7 else 1   # 직사각형 숫자는 반대쪽 끝 칸
             assert abs(q.x - p.x - k * dx) < 0.01 and abs(q.y - p.y - k * dy) < 0.01, (shape, n)
+
+
+def test_rectangle_input_order_does_not_matter():
+    """10,30 과 30,10 은 파일 이름과 형상이 완전히 같음 (긴 변이 앞)"""
+    for n in (1, 3):
+        r1, r2 = (c.post("/make", data={"shape": "rectangle", "a": a, "b": b, "count": n, "fmt": "stl"})
+                  for a, b in ((10, 30), (30, 10)))
+        assert r1.status_code == 200 and "30X10_rectangle" in r1.headers["content-disposition"]
+        assert r1.headers["content-disposition"] == r2.headers["content-disposition"] and r1.content == r2.content
+    # 직각삼각형은 바꾸면 거울상이라 입력 순서 유지
+    r = c.post("/make", data={"shape": "right_triangle", "a": 10, "b": 15, "fmt": "stl"})
+    assert "10X15_right_triangle" in r.headers["content-disposition"]
 
 
 def test_mark_export():
