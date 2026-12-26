@@ -235,7 +235,18 @@ def test_mark_centered_with_tick_through():
     # 직각이등변 31.11: 단면 좌표의 미세 오차로 숫자가 7mm 옆으로 밀리던 경우
     _, mark, *_ = add_mark(build("right_isosceles", 31.11), "right_isosceles", 31.11)
     assert abs(group(mark.Solids()[7:]).center.x - (31.11 / 2 - 31.11 / 3)) < 1.5
-    # 긴 소수 표기는 가르면 들어가지 않으므로 눈금 바깥에 얹어 남김
+    # 치수에 X 가 있으면 눈금이 X 가운데 빈틈에: X 중심이 눈금과 일치하고 X 가 눈금 위를 덮음
+    for shape, a, b in (("rectangle", 30, 10), ("rectangle", 50, 25), ("right_triangle", 40, 30)):
+        s = build(shape, a, b)
+        _, mark, _, k = add_mark(s, shape, a, b)
+        X, tick = mark.Solids()[9].BoundingBox(), 0 if shape == "rectangle" else a / 2 - a / 3
+        assert k == 1 and abs(X.center.x - tick) < 0.05 and 4.9 < X.xlen < 5.2, (shape, X.center.x, X.xlen)
+        ridge = cq.Workplane().add(s).section(1.0).val()
+        assert mark.moved(cq.Location(cq.Vector(0, 0, 1))).distance(ridge) > 0.149
+    # 80 이상은 보조선이 X 를 관통하므로 글자 사이로 지나감
+    _, mark, _, k = add_mark(build("rectangle", 80, 30), "rectangle", 80, 30)
+    assert k == 1 and all(abs(d.BoundingBox().center.x) > 0.5 for d in mark.Solids()[7:])
+    # 긴 소수 표기도 생략되지 않음
     assert add_mark(build("rectangle", 10.75, 10.25), "rectangle", 10.75, 10.25)[3] >= 0.6
 
 
