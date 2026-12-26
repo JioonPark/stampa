@@ -83,12 +83,11 @@ def make(shape: str = Form(...), a: float = Form(...),
     if count != 1 and count not in g.MULTI.get(shape, ()):
         return bad(f"{shape} 는 {count}칸 붙이기를 지원하지 않습니다")
 
-    label = g.fmt(a) if b is None else f"{g.fmt(a)}X{g.fmt(b)}"
     logo = logo == "1"
-    name = f"{label}_{shape}{f'_x{count}' if count > 1 else ''}{'_logo' if logo else ''}.{fmt}"
+    name = f"{g.size_label(a, b)}_{shape}{f'_x{count}' if count > 1 else ''}{'_logo' if logo else ''}.{fmt}"
     try:
         with LOCK:
-            solid, mark, scale = g.add_mark(g.build(shape, a, b, label, logo, count), shape, a, b, count)
+            solid, mark, k_logo, k_size = g.add_mark(g.build(shape, a, b, logo, count), shape, a, b, count)
             fd, path = tempfile.mkstemp(suffix="." + fmt)
             os.close(fd)
             try:
@@ -102,8 +101,9 @@ def make(shape: str = Form(...), a: float = Form(...),
     print("생성:", name, flush=True)
     return Response(data, media_type="application/octet-stream",
                     headers={"Content-Disposition": f'attachment; filename="{name}"',
-                             "X-Mark-Scale": f"{scale:.2f}",       # "Stampa." 로고 배율 (0 = 자리가 좁아 생략)
-                             "X-Mark-Triangles": str(tris)})       # STL 끝부분의 로고 삼각형 수 (미리보기 색 구분)
+                             "X-Mark-Scale": f"{k_logo:.2f}",      # "Stampa." 로고 배율 (0 = 자리가 좁아 생략)
+                             "X-Size-Scale": f"{k_size:.2f}",      # 사이즈 숫자 배율 (0 = 생략)
+                             "X-Mark-Triangles": str(tris)})       # STL 끝부분의 글자 삼각형 수 (미리보기 색 구분)
 
 
 if __name__ == "__main__":

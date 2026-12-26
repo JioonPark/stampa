@@ -70,7 +70,7 @@ def test_multiple():
         return sum(len(f.innerWires()) for f in cq.Workplane().add(s).section(z).val().Faces())
 
     # 10X30 3칸: 짧은 변(가로) 방향으로 시접선 공유 -> 가로 3*10+2*14 + 시접 14 + 선 0.7 (첨부 3dm과 동일)
-    s = build("rectangle", 10, 30, "10X30", count=3)
+    s = build("rectangle", 10, 30, count=3)
     bb = s.BoundingBox()
     assert s.isValid() and abs(bb.ylen - 44.7) < 0.01 and 72.7 <= bb.xlen < 73.5, (bb.xlen, bb.ylen)
     assert holes(s, -12) == 3 and holes(s, -24.9) == 3
@@ -93,7 +93,7 @@ def test_twisted_hexagon():
     n = len(P)
     sides = [math.dist(P[i], P[(i + 1) % n]) for i in range(n)]
     assert all(abs(L - 18) < 1e-9 for L in sides)   # for_변형헥사곤.3dm: 6변 모두 18
-    s = build("twisted_hexagon", 18, None, "18")
+    s = build("twisted_hexagon", 18)
     bb = s.BoundingBox()
     k = 18 / math.sqrt(2)
     # 시접 7 날카로운 오프셋 + 선 반폭 0.35: 위아래 변은 수평, 좌우 끝 90° 모서리는 7√2
@@ -122,7 +122,7 @@ def test_apple_core():
     from stamp_gen import build
 
     R = 25
-    s = build("apple_core", 50, None, "50")
+    s = build("apple_core", 50)
     bb = s.BoundingBox()
     # 스풀/50.stl 과 같은 외곽: 긴 쪽 50+14+0.7, 짧은 쪽 56.144
     assert s.isValid() and abs(bb.xlen - 64.7) < 0.01 and abs(bb.ylen - 56.144) < 0.01, (bb.xlen, bb.ylen)
@@ -133,7 +133,7 @@ def test_apple_core():
         assert not s.isInside(cq.Vector(mx + nx * 3, my + ny * 3, 1))
     # 로고 홈: 오른쪽 볼록면 중앙에서 안쪽 1.5 는 비고, 2.5 는 차 있음
     x = R + (7.35 + 5) / 2   # 몸체 면 중간 높이(z=-12.5)의 바깥 위치
-    s2 = build("apple_core", 50, None, "50", logo=True)
+    s2 = build("apple_core", 50, logo=True)
     assert s.isInside(cq.Vector(x - 1.5, 0, -12.5)) and not s2.isInside(cq.Vector(x - 1.5, 0, -12.5))
     assert s2.isInside(cq.Vector(x - 2.5, 0, -12.5))
     assert c.post("/make", data={"shape": "apple_core", "a": "20"}).status_code == 400   # 너무 작으면 오목 원호가 사라짐
@@ -150,11 +150,11 @@ def test_triangle_hole_bottom_cut():
         return [(round(v.X, 3), round(v.Y, 3)) for f in sec.Faces() for w in f.innerWires() for v in w.Vertices()]
 
     # 직각이등변 40 (tri_90degree.3dm): 구멍 바닥 = 완성선+2, 예각은 꼭짓점 R2 원 접선으로 절단 -> 5각형, 대칭
-    h = bottom_hole(build("right_isosceles", 40, None, "40"))
+    h = bottom_hole(build("right_isosceles", 40))
     assert sorted(h) == sorted([(28.667, -12.505), (28.667, -15.333), (-15.333, -15.333),
                                 (-15.333, 28.667), (-12.505, 28.667)]), h
     # 정삼각형 35 (비교.3dm 정답을 180° 돌린 좌표): 모서리를 꼭짓점 1.5 안쪽에서 절단 -> 6각형, 모서리 벽 두께 3
-    s = build("triangle", 35, None, "35")
+    s = build("triangle", 35)
     want = [(17.789, -6.604), (14.613, -12.104), (3.175, 18.707), (-3.175, 18.707), (-14.613, -12.104), (-17.789, -6.604)]
     h = bottom_hole(s)
     assert s.isValid() and len(h) == 6 and all(any(abs(x - p) < 0.01 and abs(y - q) < 0.01 for p, q in h) for x, y in want), h
@@ -167,34 +167,61 @@ def test_triangle_hole_bottom_cut():
     assert s.isInside(cq.Vector(0, -r - 1.9, 1)) and not s.isInside(cq.Vector(0, -r - 2.1, 1))
 
 
+def test_side_has_no_text():
+    from stamp_gen import build
+    # 측면에 숫자 돌출이 없음: 가장 바깥은 시접선 바깥 가장자리(7.35)
+    bb = build("square", 22).BoundingBox()
+    assert all(abs(v - (22 + 14.7)) < 0.02 for v in (bb.xlen, bb.ylen)), (bb.xlen, bb.ylen)
+
+
 def test_stampa_mark():
     import cadquery as cq
-    from stamp_gen import MARK_GAP, add_mark, build, outline_segments
+    from stamp_gen import MARK_GAP, add_mark, build, size_label
 
-    # (형태, a, b, 칸 수, 최소 배율): 10mm 정사각형은 원래 크기, 좁은 도형은 축소
+    # (형태, a, b, 칸 수, 로고 최소 배율): 10mm 정사각형은 원래 크기, 좁은 도형은 축소
     for shape, a, b, n, k in (("square", 10, None, 1, 1), ("rectangle", 10, 30, 3, 1), ("hexagon", 10, None, 1, 0.9),
                               ("right_isosceles", 10, None, 1, 1), ("square", 80, None, 1, 1),
                               ("triangle", 20, None, 1, 0.9), ("apple_core", 50, None, 1, 1)):
         s = build(shape, a, b, count=n)
-        body, mark, scale = add_mark(s, shape, a, b, n)
+        body, mark, scale, size = add_mark(s, shape, a, b, n)
         bb = mark.BoundingBox()
-        assert scale >= k - 1e-9 and len(mark.Solids()) == 7, (shape, scale)
+        assert scale >= k - 1e-9 and size == 1, (shape, scale, size)
+        assert len(mark.Solids()) == 7 + len(size_label(a, b)), shape
         assert body.isValid() and mark.isValid() and len(body.Solids()) == 1
         assert abs(bb.zmin + 0.4) < 1e-3 and abs(bb.zmax) < 1e-3   # 바닥(z=0)과 같은 높이, 깊이 0.4
         assert abs(s.Volume() - body.Volume() - mark.Volume()) < 0.01 and body.intersect(mark).Volume() < 1e-3
         # 돌출선과의 간격: 실제 형상끼리 측정
         ridge = cq.Workplane().add(s).section(1.0).val()
         assert mark.moved(cq.Location(cq.Vector(0, 0, 1))).distance(ridge) > MARK_GAP - 0.03, shape
-    assert add_mark(build("triangle", 10), "triangle", 10)[1] is None   # 0.6배로도 안 들어가면 생략
+        # 로고(앞 7개)와 숫자는 서로 맞은편
+        logo, digits = (cq.Compound.makeCompound(v).Center() for v in (mark.Solids()[:7], mark.Solids()[7:]))
+        assert logo.x * digits.x + logo.y * digits.y < 0, shape
+    # 로고가 0.6배로도 안 들어가면 로고만 생략하고 숫자는 남김
+    _, mark, scale, size = add_mark(build("triangle", 10), "triangle", 10)
+    assert scale == 0 and size == 1 and len(mark.Solids()) == 2
+    # 소수점이 있는 긴 표기는 축소
+    assert 0.6 <= add_mark(build("rectangle", 10.25, 12.75), "rectangle", 10.25, 12.75)[3] < 1
+
+
+def test_size_reads_same_way_as_logo():
+    """정육각형: 로고는 위(+Y), 숫자는 아래(-Y)이고 둘 다 글자 위쪽이 +Y -> 7 의 가로획이 위쪽"""
+    import cadquery as cq
+    from stamp_gen import add_mark, build
+    _, mark, _, _ = add_mark(build("hexagon", 17), "hexagon", 17)
+    one, seven = sorted(mark.Solids()[7:], key=lambda g: g.Center().x)   # 왼쪽부터 1, 7
+    bb = seven.BoundingBox()
+    upper = seven.intersect(cq.Solid.makeBox(40, 20, 2, cq.Vector(-20, bb.center.y, -1)))
+    assert bb.ymax < 0 and mark.Solids()[0].Center().y > 0
+    assert upper.Volume() > 0.55 * seven.Volume() and one.BoundingBox().xlen < bb.xlen
 
 
 def test_mark_export():
     import struct
     import numpy as np
     r = c.post("/make", data={"shape": "hexagon", "a": "22", "fmt": "stp"})
-    assert r.headers["x-mark-scale"] == "1.00"
-    assert r.text.count("MANIFOLD_SOLID_BREP(") == 8 and "'logo'" in r.text and "COLOUR_RGB" in r.text
-    # STL: 끝쪽 삼각형 n개만으로 로고 부피가 나와야 함 (개수가 하나라도 어긋나면 닫힌 형상이 아님)
+    assert r.headers["x-mark-scale"] == r.headers["x-size-scale"] == "1.00"
+    assert r.text.count("MANIFOLD_SOLID_BREP(") == 1 + 7 + 2 and "'logo'" in r.text and "COLOUR_RGB" in r.text
+    # STL: 끝쪽 삼각형 n개만으로 글자 부피가 나와야 함 (개수가 하나라도 어긋나면 닫힌 형상이 아님)
     from stamp_gen import add_mark, build
     r = c.post("/make", data={"shape": "hexagon", "a": "22", "fmt": "stl"})
     n, d = int(r.headers["x-mark-triangles"]), r.content
@@ -205,5 +232,5 @@ def test_mark_export():
              for i in range(struct.unpack_from("<I", d, 80)[0]) for j in (1, 2, 3)]
     v = np.array(v).reshape(-1, 3, 3)
     volume = lambda t: np.einsum("ij,ij->", t[:, 0], np.cross(t[:, 1], t[:, 2])) / 6
-    body, mark, _ = add_mark(build("hexagon", 22, None, "22"), "hexagon", 22)
+    body, mark, _, _ = add_mark(build("hexagon", 22), "hexagon", 22)
     assert abs(volume(v[-n:]) - mark.Volume()) < 0.02 and abs(volume(v[:-n]) - body.Volume()) < 5

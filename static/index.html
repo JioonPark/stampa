@@ -54,7 +54,7 @@ button:disabled{opacity:.5;cursor:default}
 </div>
 <label for="fmt">파일 형식</label>
 <select name="fmt" id="fmt"><option value="stp">STP</option><option value="stl">STL</option></select>
-<label class="chk"><input type="checkbox" name="logo" value="1"> 로고 홈 넣기 (숫자 맞은편 면)</label>
+<label class="chk"><input type="checkbox" name="logo" value="1"> 로고 홈 넣기 (옆면)</label>
 <button id="pv" type="button" class="sub">3D 미리보기</button>
 <button id="dl" type="submit">생성 후 다운로드</button>
 <div id="note" role="status"></div>
@@ -88,8 +88,8 @@ async function request(fmt){
  const body=new URLSearchParams(new FormData(f));body.set('fmt',fmt);
  const r=await fetch('make',{method:'POST',body});
  if(!r.ok)throw new Error(await r.text());
- const k=+r.headers.get('X-Mark-Scale');
- $('note').textContent=k===0?'자리가 좁아 Stampa. 로고를 넣지 않았습니다.':k<1?`자리가 좁아 Stampa. 로고를 ${Math.round(k*100)}%로 줄였습니다.`:'';
+ $('note').textContent=[['Stampa. 로고','X-Mark-Scale'],['사이즈 숫자','X-Size-Scale']].map(([t,h])=>{const k=+r.headers.get(h);
+  return k===0?`${t}: 자리가 좁아 넣지 않았습니다.`:k<1?`${t}: 자리가 좁아 ${Math.round(k*100)}%로 줄였습니다.`:''}).filter(Boolean).join(' ');
  return r;
 }
 async function busy(btn,label,fn){
@@ -116,7 +116,7 @@ function show(buf,tris){
  const geo=new STLLoader().parse(buf);geo.computeVertexNormals();geo.computeBoundingSphere();
  if(mesh){scene.remove(mesh);mesh.geometry.dispose()}
  else{view.prepend(renderer.domElement);$('hint').remove();resize()}
- // 뒤쪽 tris 개 삼각형은 Stampa. 로고 -> 검정
+ // 뒤쪽 tris 개 삼각형은 Stampa. 로고와 사이즈 숫자 -> 검정
  const n=geo.attributes.position.count,m=n-tris*3;geo.clearGroups();geo.addGroup(0,m,0);geo.addGroup(m,n-m,1);
  mesh=new THREE.Mesh(geo,[0xe8b04a,0x111111].map(color=>new THREE.MeshStandardMaterial({color,roughness:.6})));
  scene.add(mesh);

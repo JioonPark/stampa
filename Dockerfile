@@ -9,9 +9,8 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY stamp_gen.py app.py stampa_logo.json ./
+COPY stamp_gen.py app.py stampa_logo.json stampa_digits.json ./
 COPY static/ ./static/
-# 폰트 파일을 쓸 경우: COPY fonts/ ./fonts/  후 stamp_gen.py 의 FONT 를 "fonts/파일명.otf" 로 지정
 
 ENV PORT=8080 PYTHONUNBUFFERED=1
 EXPOSE 8080
