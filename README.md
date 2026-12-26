@@ -7,6 +7,7 @@
 | 경로 | 내용 |
 |---|---|
 | `stamp_gen.py` | 형상 생성 엔진 (CadQuery). CLI 단독 실행 가능 |
+| `stampa_logo.json` | 찍는 면에 들어가는 "Stampa." 로고 윤곽 (mm, 0.4 노즐용) |
 | `app.py` | 생성 API (FastAPI) |
 | `static/index.html` | 입력 화면 + 3D 미리보기 (Three.js) |
 | `test_app.py` | API 스모크 테스트 (`pip install -r requirements-dev.txt && pytest`) |
@@ -41,6 +42,8 @@ python stamp_gen.py hexagon 22 --logo # 숫자 맞은편 면에 로고 홈
 - `GET /` 입력 화면
 - `GET /healthz` 상태 확인 (`ok`)
 - `POST /make` (form-urlencoded) `shape`, `a`, `b`(직사각형/직각삼각형), `fmt`(stp|stl), `logo`(1이면 로고 홈) -> 파일 다운로드
+  - 모든 스탬프의 찍는 면 바닥에 "Stampa." 로고가 들어감. STP 는 `body`(반투명 흰색)와 `logo`(검정) 파트로 나뉨
+  - 응답 헤더 `X-Mark-Scale`: 로고 배율 (1=원래 크기, 0=자리가 좁아 생략)
   - 치수 범위 0 초과 500mm 이하, 잘못된 입력은 400
   - 화면의 3D 미리보기는 `fmt=stl` 결과를 Three.js로 표시
 

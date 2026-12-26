@@ -21,11 +21,14 @@
 기준 22mm 정육각형 STP(라이노 제작본)에서 측정한 치수를 그대로 사용합니다.
 """
 import csv
+import json
 import math
 import os
 import sys
+from pathlib import Path
 
 import cadquery as cq
+import numpy as np
 
 # ---------------- 고정 치수 (mm) ----------------
 SEAM = 7.0            # 시접
@@ -43,6 +46,10 @@ TEXT_D = 0.7          # 숫자 돌출 두께
 LOGO_W = 6.8          # 로고 홈 폭 (양끝 R = 폭/2)
 LOGO_H = 20.72        # 로고 홈 높이 (수직 투영, 몸체 높이 중앙 기준)
 LOGO_D = 2.0          # 로고 홈 깊이 (경사면에 수직)
+MARK_D = 0.4          # "Stampa." 로고 인레이 깊이 (0.2 레이어 2층, 윗면은 z=0 바닥과 같은 높이)
+MARK_Y = 2.2          # 완성선에서 로고 글자 바닥까지 (눈금 끝 2.0 바로 바깥)
+MARK_GAP = 0.15       # 로고와 돌출선(시접선·완성선·눈금·보조선) 사이 최소 여유
+MARK_MIN = 0.6        # 자리가 좁을 때 줄일 수 있는 최소 배율. 이보다 작아야 하면 로고 생략
 FONT = None           # 예: "Pretendard" 또는 폰트 파일 경로. None이면 기본 폰트
 EPS = 0.01            # 로프트용 미세 라운드 (출력 해상도 이하)
 
@@ -436,6 +443,136 @@ def add_label(solid, N, T, label, i, frame=None, shell=None):
     return solid.fuse(txt if shell is None else txt.intersect(shell))
 
 
+# ---------------- 브랜드 로고 "Stampa." (찍는 면 바닥의 2색 인레이) ----------------
+# 글자별 윤곽 목록(첫 윤곽=바깥, 나머지=속구멍). 구간마다 시작점(+베지에 제어점), 끝점은 다음 구간의 시작점
+# 폭 22.5, 높이 4.2(p 꼬리 제외). 원점 = 가로 중앙, 글자 바닥. 0.4 노즐용으로 다듬은 Montserrat Bold (OFL)
+MARK = json.loads(Path(__file__).with_name("stampa_logo.json").read_text())
+
+
+def mark_glyphs(side, s, t):
+    """로고 윤곽을 변 side=(기준점, 바깥 법선, 원호 반지름|None)의 접선 위치 t 에 배율 s 로 놓은 좌표 (글자 위쪽 = 바깥)
+    원호 변은 글자마다 회전시켜 곡선을 따라가게 함"""
+    (mx, my), (nx, ny), R = side
+    out = []
+    for g in MARK:
+        xs = [p[0] for seg in g[0] for p in seg]
+        xc = (min(xs) + max(xs)) / 2
+        d = t + s * xc
+        if R is None:
+            ux, uy, vx, vy = ny, -nx, nx, ny
+            ox, oy = mx + ux * d + vx * MARK_Y, my + uy * d + vy * MARK_Y
+        else:
+            r = R + MARK_Y
+            f = math.atan2(ny, nx) - d / r
+            vx, vy = math.cos(f), math.sin(f)
+            ux, uy = vy, -vx
+            ox, oy = mx + vx * r, my + vy * r
+        out.append([[[(ox + s * ((x - xc) * ux + y * vx), oy + s * ((x - xc) * uy + y * vy)) for x, y in seg]
+                     for seg in c] for c in g])
+    return out
+
+
+def outline_segments(solid, z):
+    """높이 z 단면 윤곽을 선분 배열 (M, 2, 2) 로"""
+    out = []
+    for e in cq.Workplane().add(solid).section(z).val().Edges():
+        n = 1 if e.geomType() == "LINE" or e.Length() < 0.1 else 48
+        p = [e.positionAt(k / n) for k in range(n + 1)]
+        out += [((p[k].x, p[k].y), (p[k + 1].x, p[k + 1].y)) for k in range(n)]
+    return np.array(out)
+
+
+def inside(pts, seg):
+    """짝홀 규칙: 각 점이 윤곽 안에 있는지"""
+    (x, y), (x1, y1), (x2, y2) = pts.T[:, :, None], seg[:, 0].T, seg[:, 1].T
+    with np.errstate(divide="ignore", invalid="ignore"):
+        hit = ((y1 > y) != (y2 > y)) & (x < x1 + (y - y1) / (y2 - y1) * (x2 - x1))
+    return hit.sum(axis=1) % 2 == 1
+
+
+def distance(pts, seg):
+    a, v = seg[:, 0], seg[:, 1] - seg[:, 0]
+    w = pts[:, None] - a
+    k = np.clip((w * v).sum(2) / (v * v).sum(1), 0, 1)
+    return np.hypot(*(w - k[..., None] * v).transpose(2, 0, 1)).min()
+
+
+def mark_place(solid, sides):
+    """로고를 가장 크게 넣을 수 있는 (변, 배율, 위치). 같은 배율이면 sides 앞쪽 변, 변 중앙에 가까운 자리 우선"""
+    ridge, floor = outline_segments(solid, LINE_H / 2), outline_segments(solid, -0.01)
+    reach = np.abs(ridge).max() * 1.5
+
+    def points(side, s, t):   # 윤곽 표본점 (직선 구간은 0.2 이하 간격)
+        out = []
+        for g in mark_glyphs(side, s, t):
+            for c in g:
+                for k, seg in enumerate(c):
+                    q = c[(k + 1) % len(c)][0]
+                    n = max(2, math.ceil(math.dist(seg[0], q) / 0.2))
+                    for u in np.arange(n) / n:
+                        w = ((1 - u, u) if len(seg) == 1 else ((1 - u) ** 2, 2 * u * (1 - u), u * u))
+                        out.append([sum(k * p[i] for k, p in zip(w, [*seg, q])) for i in (0, 1)])
+        return np.array(out)
+
+    def ok(p):
+        return (inside(p, floor).all() and not inside(p, ridge).any() and distance(p, ridge) >= MARK_GAP)
+
+    shifts = sorted(np.arange(-reach, reach, 0.25), key=abs)
+    for s in np.arange(1, MARK_MIN - 1e-9, -0.02):
+        for side in sides:
+            base = points(side, s, 0.0)
+            for t in shifts:
+                if side[2] is None:   # 직선 변은 평행 이동
+                    p = base + t * np.array([side[1][1], -side[1][0]])
+                else:
+                    f = -t / (side[2] + MARK_Y)
+                    p = base @ np.array([[math.cos(f), math.sin(f)], [-math.sin(f), math.cos(f)]])
+                if ok(p[::15]) and ok(p):
+                    return side, float(s), float(t)
+    return None
+
+
+def add_mark(solid, shape, a, b=None, count=1):
+    """찍는 면 바닥에 로고 인레이. (로고 자리를 판 몸체, 로고 글자 Compound 또는 None, 배율) 반환"""
+    if shape.lower() == "apple_core":
+        sides = [((0, 0), (1, 0), a / 2)]    # 볼록 원호 (오목 원호는 글자 위쪽이 서로 닿음)
+    else:
+        P = base_polygon(shape, a, b)
+        if count > 1:
+            P = base_polygon("rectangle", *cells(shape.lower(), a, b, count)[1:])
+        N, n = normals(P), len(P)
+        sides = [(((P[i][0] + P[(i + 1) % n][0]) / 2, (P[i][1] + P[(i + 1) % n][1]) / 2), N[i], None) for i in range(n)]
+        L = [math.dist(P[i], P[(i + 1) % n]) for i in range(n)]
+        # 긴 변, 그다음 +Y 쪽 변 우선
+        sides = [sides[i] for i in sorted(range(n), key=lambda i: (-round(L[i], 6), -round(N[i][1], 6), -N[i][0]))]
+    found = mark_place(solid, sides)
+    if found is None:
+        return solid, None, 0.0
+    glyphs = []
+    for g in mark_glyphs(*found):
+        wires = []
+        for c in g:
+            V = [[cq.Vector(x, y, -MARK_D) for x, y in seg] for seg in c]
+            wires.append(cq.Wire.assembleEdges(
+                [cq.Edge.makeLine(v[0], w[0]) if len(v) == 1 else cq.Edge.makeBezier([*v, w[0]])
+                 for v, w in zip(V, V[1:] + V[:1])]))
+        glyphs.append(prism(wires[0], MARK_D, wires[1] if len(wires) > 1 else None))
+    return solid.cut(*glyphs), cq.Compound.makeCompound(glyphs), found[1]
+
+
+def export(body, mark, path, kind):
+    """몸체(반투명 흰색)와 로고(검정)를 별도 파트로 저장. STL 이면 맨 뒤에 놓인 로고 삼각형 수를 반환"""
+    if kind == "STEP":
+        asm = cq.Assembly(name="stamp").add(body, name="body", color=cq.Color(0.9, 0.9, 0.9, 0.6))
+        if mark:
+            asm.add(mark, name="logo", color=cq.Color(0.02, 0.02, 0.02))
+        asm.export(path, exportType="STEP")
+        return 0
+    s = cq.Compound.makeCompound([body, *mark.Solids()]) if mark else body
+    cq.exporters.export(cq.Workplane().add(s), path, exportType="STL", tolerance=0.01, angularTolerance=0.1)
+    return len(mark.tessellate(0.01, 0.1)[1]) if mark else 0
+
+
 def fmt(v):
     return str(int(v)) if float(v).is_integer() else str(v)
 
@@ -443,14 +580,14 @@ def fmt(v):
 def make(shape, a, b=None, outdir="output", stl=True, logo=False):
     label = fmt(a) if b is None else f"{fmt(a)}X{fmt(b)}"
     name = f"{label}_{shape.replace(':', '')}" + ("_logo" if logo else "")
-    s = build(shape, a, b, label, logo)
+    s, mark, scale = add_mark(build(shape, a, b, label, logo), shape, a, b)
     os.makedirs(outdir, exist_ok=True)
     step = os.path.join(outdir, name + ".stp")
-    cq.exporters.export(cq.Workplane().add(s), step, exportType="STEP")
+    export(s, mark, step, "STEP")
     if stl:
-        cq.exporters.export(cq.Workplane().add(s), os.path.join(outdir, name + ".stl"),
-                            tolerance=0.01, angularTolerance=0.1)
-    print(f"생성: {step}  (체적 {s.Volume():.1f} mm3, 유효 {s.isValid()})")
+        export(s, mark, os.path.join(outdir, name + ".stl"), "STL")
+    print(f"생성: {step}  (체적 {s.Volume():.1f} mm3, 유효 {s.isValid()}, Stampa. 로고 "
+          + (f"{scale:.0%})" if mark else "생략: 자리가 좁음)"))
     return s
 
 

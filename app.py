@@ -11,7 +11,6 @@ import traceback
 import webbrowser
 from pathlib import Path
 
-import cadquery as cq
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 
@@ -89,16 +88,11 @@ def make(shape: str = Form(...), a: float = Form(...),
     name = f"{label}_{shape}{f'_x{count}' if count > 1 else ''}{'_logo' if logo else ''}.{fmt}"
     try:
         with LOCK:
-            solid = g.build(shape, a, b, label, logo, count)
+            solid, mark, scale = g.add_mark(g.build(shape, a, b, label, logo, count), shape, a, b, count)
             fd, path = tempfile.mkstemp(suffix="." + fmt)
             os.close(fd)
             try:
-                wp = cq.Workplane().add(solid)
-                if fmt == "stl":
-                    cq.exporters.export(wp, path, exportType="STL",
-                                        tolerance=0.01, angularTolerance=0.1)
-                else:
-                    cq.exporters.export(wp, path, exportType="STEP")
+                tris = g.export(solid, mark, path, "STL" if fmt == "stl" else "STEP")
                 data = Path(path).read_bytes()
             finally:
                 os.remove(path)
@@ -107,7 +101,9 @@ def make(shape: str = Form(...), a: float = Form(...),
         return bad(e)
     print("생성:", name, flush=True)
     return Response(data, media_type="application/octet-stream",
-                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+                    headers={"Content-Disposition": f'attachment; filename="{name}"',
+                             "X-Mark-Scale": f"{scale:.2f}",       # "Stampa." 로고 배율 (0 = 자리가 좁아 생략)
+                             "X-Mark-Triangles": str(tris)})       # STL 끝부분의 로고 삼각형 수 (미리보기 색 구분)
 
 
 if __name__ == "__main__":

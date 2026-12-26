@@ -1,4 +1,5 @@
 cadquery==2.8.0
+numpy==2.4.6
 fastapi==0.166.0
 uvicorn==0.56.0
 python-multipart==0.0.34

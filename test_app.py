@@ -165,3 +165,45 @@ def test_triangle_hole_bottom_cut():
     # 눈금은 표준 2mm (완성선 중심에서 바깥쪽)
     r = 35 / (2 * 3 ** 0.5)
     assert s.isInside(cq.Vector(0, -r - 1.9, 1)) and not s.isInside(cq.Vector(0, -r - 2.1, 1))
+
+
+def test_stampa_mark():
+    import cadquery as cq
+    from stamp_gen import MARK_GAP, add_mark, build, outline_segments
+
+    # (형태, a, b, 칸 수, 최소 배율): 10mm 정사각형은 원래 크기, 좁은 도형은 축소
+    for shape, a, b, n, k in (("square", 10, None, 1, 1), ("rectangle", 10, 30, 3, 1), ("hexagon", 10, None, 1, 0.9),
+                              ("right_isosceles", 10, None, 1, 1), ("square", 80, None, 1, 1),
+                              ("triangle", 20, None, 1, 0.9), ("apple_core", 50, None, 1, 1)):
+        s = build(shape, a, b, count=n)
+        body, mark, scale = add_mark(s, shape, a, b, n)
+        bb = mark.BoundingBox()
+        assert scale >= k - 1e-9 and len(mark.Solids()) == 7, (shape, scale)
+        assert body.isValid() and mark.isValid() and len(body.Solids()) == 1
+        assert abs(bb.zmin + 0.4) < 1e-3 and abs(bb.zmax) < 1e-3   # 바닥(z=0)과 같은 높이, 깊이 0.4
+        assert abs(s.Volume() - body.Volume() - mark.Volume()) < 0.01 and body.intersect(mark).Volume() < 1e-3
+        # 돌출선과의 간격: 실제 형상끼리 측정
+        ridge = cq.Workplane().add(s).section(1.0).val()
+        assert mark.moved(cq.Location(cq.Vector(0, 0, 1))).distance(ridge) > MARK_GAP - 0.03, shape
+    assert add_mark(build("triangle", 10), "triangle", 10)[1] is None   # 0.6배로도 안 들어가면 생략
+
+
+def test_mark_export():
+    import struct
+    import numpy as np
+    r = c.post("/make", data={"shape": "hexagon", "a": "22", "fmt": "stp"})
+    assert r.headers["x-mark-scale"] == "1.00"
+    assert r.text.count("MANIFOLD_SOLID_BREP(") == 8 and "'logo'" in r.text and "COLOUR_RGB" in r.text
+    # STL: 끝쪽 삼각형 n개만으로 로고 부피가 나와야 함 (개수가 하나라도 어긋나면 닫힌 형상이 아님)
+    from stamp_gen import add_mark, build
+    r = c.post("/make", data={"shape": "hexagon", "a": "22", "fmt": "stl"})
+    n, d = int(r.headers["x-mark-triangles"]), r.content
+    if d.startswith(b"solid"):
+        v = [[float(k) for k in line.split()[1:]] for line in d.decode().splitlines() if "vertex" in line]
+    else:
+        v = [struct.unpack_from("<3f", d, 84 + 50 * i + 12 * j)
+             for i in range(struct.unpack_from("<I", d, 80)[0]) for j in (1, 2, 3)]
+    v = np.array(v).reshape(-1, 3, 3)
+    volume = lambda t: np.einsum("ij,ij->", t[:, 0], np.cross(t[:, 1], t[:, 2])) / 6
+    body, mark, _ = add_mark(build("hexagon", 22, None, "22"), "hexagon", 22)
+    assert abs(volume(v[-n:]) - mark.Volume()) < 0.02 and abs(volume(v[:-n]) - body.Volume()) < 5

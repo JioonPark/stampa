@@ -13,6 +13,7 @@ button{margin-top:16px;width:100%;padding:12px;font-size:16px;background:#2457c5
 button.sub{background:#fff;color:#2457c5;border:1px solid #2457c5}
 button:disabled{opacity:.5;cursor:default}
 .chk{display:flex;align-items:center;gap:8px;margin-top:16px}.chk input{width:auto}
+#note{margin-top:12px;font-size:13px;color:#666}
 #msg{margin-top:16px;font-size:14px;color:#b3261e;white-space:pre-wrap}
 #view{flex:1 1 400px;min-height:420px;border:1px solid #ddd;border-radius:8px;background:#f4f5f7;position:relative}
 #view canvas{display:block;width:100%;height:100%;border-radius:8px}
@@ -56,6 +57,7 @@ button:disabled{opacity:.5;cursor:default}
 <label class="chk"><input type="checkbox" name="logo" value="1"> 로고 홈 넣기 (숫자 맞은편 면)</label>
 <button id="pv" type="button" class="sub">3D 미리보기</button>
 <button id="dl" type="submit">생성 후 다운로드</button>
+<div id="note" role="status"></div>
 <div id="msg" role="alert"></div>
 </form>
 <div id="view"><div id="hint">3D 미리보기를 누르면 여기에 표시됩니다 (드래그 회전, 휠 확대)</div></div>
@@ -86,11 +88,13 @@ async function request(fmt){
  const body=new URLSearchParams(new FormData(f));body.set('fmt',fmt);
  const r=await fetch('make',{method:'POST',body});
  if(!r.ok)throw new Error(await r.text());
+ const k=+r.headers.get('X-Mark-Scale');
+ $('note').textContent=k===0?'자리가 좁아 Stampa. 로고를 넣지 않았습니다.':k<1?`자리가 좁아 Stampa. 로고를 ${Math.round(k*100)}%로 줄였습니다.`:'';
  return r;
 }
 async function busy(btn,label,fn){
  if(!f.reportValidity())return;
- const old=btn.textContent;$('pv').disabled=$('dl').disabled=true;btn.textContent=label;msg.textContent='';
+ const old=btn.textContent;$('pv').disabled=$('dl').disabled=true;btn.textContent=label;msg.textContent=$('note').textContent='';
  try{await fn()}catch(e){msg.textContent=e.message||String(e)}
  finally{$('pv').disabled=$('dl').disabled=false;btn.textContent=old}
 }
@@ -108,11 +112,13 @@ function resize(){const w=view.clientWidth,h=view.clientHeight;renderer.setSize(
 new ResizeObserver(resize).observe(view);
 renderer.setAnimationLoop(()=>{controls.update();renderer.render(scene,camera)});
 
-function show(buf){
+function show(buf,tris){
  const geo=new STLLoader().parse(buf);geo.computeVertexNormals();geo.computeBoundingSphere();
  if(mesh){scene.remove(mesh);mesh.geometry.dispose()}
  else{view.prepend(renderer.domElement);$('hint').remove();resize()}
- mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:0xe8b04a,roughness:.6}));
+ // 뒤쪽 tris 개 삼각형은 Stampa. 로고 -> 검정
+ const n=geo.attributes.position.count,m=n-tris*3;geo.clearGroups();geo.addGroup(0,m,0);geo.addGroup(m,n-m,1);
+ mesh=new THREE.Mesh(geo,[0xe8b04a,0x111111].map(color=>new THREE.MeshStandardMaterial({color,roughness:.6})));
  scene.add(mesh);
  const {center,radius}=geo.boundingSphere;
  controls.target.copy(center);
@@ -120,7 +126,8 @@ function show(buf){
  camera.updateProjectionMatrix();
 }
 
-$('pv').onclick=()=>busy($('pv'),'생성 중...',async()=>show(await (await request('stl')).arrayBuffer()));
+$('pv').onclick=()=>busy($('pv'),'생성 중...',async()=>{
+ const r=await request('stl');show(await r.arrayBuffer(),+r.headers.get('X-Mark-Triangles'))});
 f.onsubmit=e=>{e.preventDefault();busy($('dl'),'생성 중...',async()=>{
  const r=await request($('fmt').value);
  const cd=r.headers.get('Content-Disposition')||'';const name=(cd.match(/filename="(.+)"/)||[])[1]||'stamp';
