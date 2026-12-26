@@ -169,9 +169,24 @@ def test_triangle_hole_bottom_cut():
 
 def test_side_has_no_text():
     from stamp_gen import build
-    # 측면에 숫자 돌출이 없음: 가장 바깥은 시접선 바깥 가장자리(7.35)
+    # 기본: 측면에 숫자 돌출이 없음: 가장 바깥은 시접선 바깥 가장자리(7.35)
     bb = build("square", 22).BoundingBox()
     assert all(abs(v - (22 + 14.7)) < 0.02 for v in (bb.xlen, bb.ylen)), (bb.xlen, bb.ylen)
+
+
+def test_side_number_option():
+    """side=1: 예전처럼 옆면에 0.7 돌출 숫자, 찍는 면에는 로고만"""
+    from stamp_gen import add_mark, build
+    s = build("square", 22, label="22")
+    assert s.isValid() and abs(s.BoundingBox().xlen - (22 + 14.7)) > 0.05   # 왼쪽 면에서 튀어나옴
+    body, mark, logo, size = add_mark(s, "square", 22, number=False)
+    assert body.isValid() and len(body.Solids()) == 1 and len(mark.Solids()) == 7 and logo == 1 and size is None
+    data = {"shape": "hexagon", "a": "22", "fmt": "stp"}
+    r = c.post("/make", data={**data, "side": "1"})
+    assert r.status_code == 200 and 'filename="22_hexagon_side.stp"' in r.headers["content-disposition"]
+    assert r.text.count("MANIFOLD_SOLID_BREP(") == 1 + 7 and r.headers["x-size-scale"] == "1.00"
+    r = c.post("/make", data={**data, "side": "1", "logo": "1"})
+    assert r.status_code == 200 and 'filename="22_hexagon_side_logo.stp"' in r.headers["content-disposition"]
 
 
 def test_stampa_mark():

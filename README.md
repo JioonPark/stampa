@@ -29,6 +29,7 @@ python app.py                         # http://localhost:8765 자동 실행
 python stamp_gen.py hexagon 22        # CLI 1개 생성 -> output/
 python stamp_gen.py --csv list.csv    # 일괄 생성
 python stamp_gen.py hexagon 22 --logo # 옆면에 로고 홈
+python stamp_gen.py hexagon 22 --side # 숫자를 찍는 면 대신 옆면에 돌출
 ```
 
 ## 환경 변수
@@ -42,8 +43,8 @@ python stamp_gen.py hexagon 22 --logo # 옆면에 로고 홈
 
 - `GET /` 입력 화면
 - `GET /healthz` 상태 확인 (`ok`)
-- `POST /make` (form-urlencoded) `shape`, `a`, `b`(직사각형/직각삼각형), `fmt`(stp|stl), `logo`(1이면 로고 홈) -> 파일 다운로드
-  - 모든 스탬프의 찍는 면 바닥에 "Stampa." 로고와, 그 맞은편에 사이즈 숫자가 들어감. STP 는 `body`(반투명 흰색)와 `logo`(로고+숫자, 검정) 파트로 나뉨
+- `POST /make` (form-urlencoded) `shape`, `a`, `b`(직사각형/직각삼각형), `fmt`(stp|stl), `logo`(1이면 로고 홈), `side`(1이면 숫자를 옆면에 돌출) -> 파일 다운로드
+  - 모든 스탬프의 찍는 면 바닥에 "Stampa." 로고와, 그 맞은편에 사이즈 숫자가 들어감 (`side=1` 이면 숫자는 옆면에 돌출되고 찍는 면에는 로고만). STP 는 `body`(반투명 흰색)와 `logo`(로고+숫자, 검정) 파트로 나뉨
   - 응답 헤더 `X-Mark-Scale`: 로고 배율 (1=원래 크기, 0=자리가 좁아 생략), `X-Size-Scale`: 사이즈 숫자 배율 (같은 뜻)
   - 치수 범위 0 초과 500mm 이하, 잘못된 입력은 400
   - 화면의 3D 미리보기는 `fmt=stl` 결과를 Three.js로 표시

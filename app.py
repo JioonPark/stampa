@@ -68,7 +68,7 @@ def healthz():
 @app.post("/make")
 def make(shape: str = Form(...), a: float = Form(...),
          b: float | None = Form(None), fmt: str = Form("stp"),
-         logo: str = Form(""), count: int = Form(1)):
+         logo: str = Form(""), side: str = Form(""), count: int = Form(1)):
     if shape not in SHAPES:
         return bad(f"지원하지 않는 형태: {shape}")
     if fmt not in ("stp", "stl"):
@@ -84,11 +84,12 @@ def make(shape: str = Form(...), a: float = Form(...),
         return bad(f"{shape} 는 {count}칸 붙이기를 지원하지 않습니다")
 
     a, b = g.ordered(shape, a, b)
-    logo = logo == "1"
-    name = f"{g.size_label(a, b)}_{shape}{f'_x{count}' if count > 1 else ''}{'_logo' if logo else ''}.{fmt}"
+    logo, side = logo == "1", side == "1"   # side: 숫자를 찍는 면 대신 옆면에 돌출
+    name = f"{g.size_label(a, b)}_{shape}{f'_x{count}' if count > 1 else ''}{'_side' if side else ''}{'_logo' if logo else ''}.{fmt}"
     try:
         with LOCK:
-            solid, mark, k_logo, k_size = g.add_mark(g.build(shape, a, b, logo, count), shape, a, b, count)
+            solid = g.build(shape, a, b, logo, count, label=g.size_label(a, b) if side else None)
+            solid, mark, k_logo, k_size = g.add_mark(solid, shape, a, b, count, number=not side)
             fd, path = tempfile.mkstemp(suffix="." + fmt)
             os.close(fd)
             try:
@@ -103,7 +104,7 @@ def make(shape: str = Form(...), a: float = Form(...),
     return Response(data, media_type="application/octet-stream",
                     headers={"Content-Disposition": f'attachment; filename="{name}"',
                              "X-Mark-Scale": f"{k_logo:.2f}",      # "Stampa." 로고 배율 (0 = 자리가 좁아 생략)
-                             "X-Size-Scale": f"{k_size:.2f}",      # 사이즈 숫자 배율 (0 = 생략)
+                             "X-Size-Scale": f"{1 if side else k_size:.2f}",   # 사이즈 숫자 배율 (0 = 생략, 측면 숫자는 1)
                              "X-Mark-Triangles": str(tris)})       # STL 끝부분의 글자 삼각형 수 (미리보기 색 구분)
 
 
