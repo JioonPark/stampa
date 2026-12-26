@@ -203,16 +203,16 @@ def test_stampa_mark():
     assert 0.6 <= add_mark(build("rectangle", 10.25, 12.75), "rectangle", 10.25, 12.75)[3] < 1
 
 
-def test_size_reads_same_way_as_logo():
-    """정육각형: 로고는 위(+Y), 숫자는 아래(-Y)이고 둘 다 글자 위쪽이 +Y -> 7 의 가로획이 위쪽"""
+def test_size_top_faces_outward():
+    """정육각형: 로고는 위(+Y), 숫자는 아래(-Y)이고 둘 다 글자 위쪽이 바깥 -> 7 의 가로획이 -Y 쪽"""
     import cadquery as cq
     from stamp_gen import add_mark, build
     _, mark, _, _ = add_mark(build("hexagon", 17), "hexagon", 17)
-    one, seven = sorted(mark.Solids()[7:], key=lambda g: g.Center().x)   # 왼쪽부터 1, 7
+    seven, one = sorted(mark.Solids()[7:], key=lambda g: g.Center().x)   # 바깥에서 보면 왼쪽부터 1, 7
     bb = seven.BoundingBox()
-    upper = seven.intersect(cq.Solid.makeBox(40, 20, 2, cq.Vector(-20, bb.center.y, -1)))
+    inner = seven.intersect(cq.Solid.makeBox(40, 20, 2, cq.Vector(-20, bb.center.y, -1)))
     assert bb.ymax < 0 and mark.Solids()[0].Center().y > 0
-    assert upper.Volume() > 0.55 * seven.Volume() and one.BoundingBox().xlen < bb.xlen
+    assert inner.Volume() < 0.45 * seven.Volume() and one.BoundingBox().xlen < bb.xlen
 
 
 def test_mark_export():

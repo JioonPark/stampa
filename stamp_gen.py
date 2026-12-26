@@ -47,7 +47,6 @@ MARK_D = 0.4          # "Stampa." 로고 인레이 깊이 (0.2 레이어 2층, �
 MARK_Y = 2.2          # 완성선에서 로고 글자 바닥까지 (눈금 끝 2.0 바로 바깥)
 MARK_GAP = 0.15       # 로고와 돌출선(시접선·완성선·눈금·보조선) 사이 최소 여유
 MARK_MIN = 0.6        # 자리가 좁을 때 줄일 수 있는 최소 배율. 이보다 작아야 하면 생략
-SIZE_H = 4.2          # 사이즈 숫자 높이 (stampa_digits.json 과 같은 값, 로고 S 높이와 동일)
 SIZE_GAP = 0.6        # 사이즈 숫자 글자 사이 간격
 EPS = 0.01            # 로프트용 미세 라운드 (출력 해상도 이하)
 
@@ -406,15 +405,14 @@ def size_label(a, b=None):
 
 
 def size_outline(label):
-    """사이즈 숫자 윤곽 (MARK 와 같은 형식, 가로 중앙 원점)
-    180° 돌려 두어, 로고 맞은편 변에 놓으면 로고와 같은 방향으로 읽힘 (6/9 혼동 방지)"""
+    """사이즈 숫자 윤곽 (MARK 와 같은 형식, 가로 중앙 원점). 로고처럼 글자 위쪽이 바깥"""
     x, out = 0.0, []
     for ch in label:
         g = DIGITS[ch]
         out.append((x, g))
         x += max(p[0] for seg in g[0] for p in seg) + SIZE_GAP
     W = x - SIZE_GAP
-    return [[[[(W / 2 - x0 - px, SIZE_H - py) for px, py in seg] for seg in c] for c in g] for x0, g in out]
+    return [[[[(x0 + px - W / 2, py) for px, py in seg] for seg in c] for c in g] for x0, g in out]
 
 
 def mark_glyphs(G, side, s, t):
