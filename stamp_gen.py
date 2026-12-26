@@ -499,14 +499,14 @@ def mark_place(solid, G, sides):
 
 
 def add_mark(solid, shape, a, b=None, count=1):
-    """찍는 면 바닥에 "Stampa." 로고와, 그 맞은편에 사이즈 숫자를 인레이로 넣음 (여러 칸이면 한 칸에만)
+    """찍는 면 바닥에 "Stampa." 로고와, 그 맞은편에 사이즈 숫자를 인레이로 넣음 (여러 칸이어도 1개씩)
     (글자 자리를 판 몸체, 글자 Compound 또는 None, 로고 배율, 숫자 배율) 반환. 배율 0 = 자리가 좁아 생략"""
     if shape.lower() == "apple_core":
         # 볼록 원호 좌우 (오목 원호는 글자 위쪽이 서로 닿음)
         sides, first = [((0, 0), (1, 0), a / 2, a / 2), ((0, 0), (-1, 0), a / 2, a / 2)], [0]
         opposite = lambda i: 1 - i
     else:
-        # 여러 칸이면 한 칸에만 1칸짜리 스탬프와 똑같이 배치. 칸은 로고가 바로 읽히게 놓았을 때 맨 위(같으면 왼쪽) 칸
+        # 여러 칸이면 한 칸에 1칸짜리 스탬프와 똑같이 배치. 칸은 로고가 바로 읽히게 놓았을 때 맨 위(같으면 왼쪽) 칸
         # 세로로 긴 직사각형은 로고 위쪽이 +X 이므로 오른쪽 끝 칸이 맨 위
         right = -1 if (b or a) > a else 1
         cx, cy = min(cells(shape.lower(), a, b, count)[0], key=lambda c: (-c[1], right * c[0]))
@@ -543,6 +543,9 @@ def add_mark(solid, shape, a, b=None, count=1):
 
     i, logo_scale = put(MARK, first)
     opp = opposite(first[0] if i is None else i)
+    if count > 1 and b and a != b:   # 여러 칸 직사각형: 숫자는 반대쪽 끝 칸의 바깥 긴 변 (정사각형은 로고와 같은 칸)
+        (mx, my), *rest = sides[opp]
+        sides[opp] = ((mx - 2 * cx, my - 2 * cy), *rest)
     _, size_scale = put(size_outline(size_label(a, b)), [opp])
     return solid, cq.Compound.makeCompound(glyphs) if glyphs else None, logo_scale, size_scale
 

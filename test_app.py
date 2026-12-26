@@ -195,8 +195,7 @@ def test_stampa_mark():
         assert mark.moved(cq.Location(cq.Vector(0, 0, 1))).distance(ridge) > MARK_GAP - 0.03, shape
         # 로고(앞 7개)와 숫자는 서로 맞은편
         logo, digits = (cq.Compound.makeCompound(v).Center() for v in (mark.Solids()[:7], mark.Solids()[7:]))
-        cx = 24 if n == 3 else 0   # 여러 칸이면 글자가 들어간 칸 중심 기준
-        assert (logo.x - cx) * (digits.x - cx) + logo.y * digits.y < 0, shape
+        assert logo.x * digits.x + logo.y * digits.y < 0, shape
     # 로고가 0.6배로도 안 들어가면 로고만 생략하고 숫자는 남김
     _, mark, scale, size = add_mark(build("triangle", 10), "triangle", 10)
     assert scale == 0 and size == 1 and len(mark.Solids()) == 2
@@ -228,7 +227,8 @@ def test_twisted_hexagon_mark_on_top_and_bottom():
 
 
 def test_multi_mark_same_as_single():
-    """여러 칸: 로고와 숫자가 맨 위 칸 하나에, 1칸짜리와 같은 자리·크기로 들어감"""
+    """여러 칸: 1칸짜리와 같은 자리·크기. 정사각형은 로고와 숫자가 맨 위 칸 하나에,
+    직사각형은 로고는 맨 위 칸, 숫자는 맨 아래 칸 (양쪽 끝의 바깥 긴 변)"""
     from stamp_gen import add_mark, build
     for shape, a, b, n, dx, dy in (("square", 10, None, 2, -12, 0), ("square", 22, None, 4, -18, 18),
                                    ("square", 5, None, 2, -9.5, 0), ("rectangle", 10, 30, 3, 24, 0),
@@ -236,9 +236,10 @@ def test_multi_mark_same_as_single():
         _, one, *k1 = add_mark(build(shape, a, b), shape, a, b)
         _, many, *k2 = add_mark(build(shape, a, b, count=n), shape, a, b, n)
         assert k1 == k2 and len(one.Solids()) == len(many.Solids()), (shape, n)
-        for g, h in zip(one.Solids(), many.Solids()):
+        for i, (g, h) in enumerate(zip(one.Solids(), many.Solids())):
             p, q = g.Center(), h.Center()
-            assert abs(q.x - p.x - dx) < 0.01 and abs(q.y - p.y - dy) < 0.01, (shape, n)
+            k = -1 if shape == "rectangle" and i >= 7 else 1   # 직사각형 숫자는 반대쪽 끝 칸
+            assert abs(q.x - p.x - k * dx) < 0.01 and abs(q.y - p.y - k * dy) < 0.01, (shape, n)
 
 
 def test_mark_export():
