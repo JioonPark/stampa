@@ -90,7 +90,7 @@ async function request(fmt){
  const r=await fetch('make',{method:'POST',body});
  if(!r.ok)throw new Error(await r.text());
  $('note').textContent=[['Stampa. 로고','X-Mark-Scale'],['사이즈 숫자','X-Size-Scale']].map(([t,h])=>{const k=+r.headers.get(h);
-  return k===0?`${t}: 자리가 좁아 넣지 않았습니다.`:k<1?`${t}: 자리가 좁아 ${Math.round(k*100)}%로 줄였습니다.`:''}).filter(Boolean).join(' ');
+  return k===0?`${t}: 자리가 좁아 넣지 않았습니다.`:k<1?`${t}: 자리가 좁아 작은 글자(높이 ${(k*4.2).toFixed(1)}mm)로 넣었습니다.`:''}).filter(Boolean).join(' ');
  return r;
 }
 async function busy(btn,label,fn){

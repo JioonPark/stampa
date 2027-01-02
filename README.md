@@ -9,6 +9,7 @@
 | `stamp_gen.py` | 형상 생성 엔진 (CadQuery). CLI 단독 실행 가능 |
 | `stampa_logo.json` | 찍는 면에 들어가는 "Stampa." 로고 윤곽 (mm, 0.4 노즐용) |
 | `stampa_digits.json` | 찍는 면에 들어가는 사이즈 숫자(0~9, X, 점) 윤곽. 형식은 로고와 같음 |
+| `make_glyphs.py` | 위 두 윤곽 파일을 만드는 한 줄 글씨체 생성기 (획 0.5mm, 0.4 노즐 + Arachne 용). 글자 모양을 바꿀 때만 실행 |
 | `app.py` | 생성 API (FastAPI) |
 | `static/index.html` | 입력 화면 + 3D 미리보기 (Three.js) |
 | `test_app.py` | API 스모크 테스트 (`pip install -r requirements-dev.txt && pytest`) |
@@ -45,7 +46,7 @@ python stamp_gen.py hexagon 22 --side # 숫자를 찍는 면 대신 옆면에 �
 - `GET /healthz` 상태 확인 (`ok`)
 - `POST /make` (form-urlencoded) `shape`, `a`, `b`(직사각형/직각삼각형), `fmt`(stp|stl), `logo`(1이면 로고 홈), `side`(1이면 숫자를 옆면에 돌출) -> 파일 다운로드
   - 모든 스탬프의 찍는 면 바닥에 "Stampa." 로고와, 그 맞은편에 사이즈 숫자가 들어감 (`side=1` 이면 숫자는 옆면에 돌출되고 찍는 면에는 로고만). STP 는 `body`(반투명 흰색)와 `logo`(로고+숫자, 검정) 파트로 나뉨
-  - 응답 헤더 `X-Mark-Scale`: 로고 배율 (1=원래 크기, 0=자리가 좁아 생략), `X-Size-Scale`: 사이즈 숫자 배율 (같은 뜻)
+  - 응답 헤더 `X-Mark-Scale`: 로고 높이 / 4.2 (1=4.2mm, 0.81=3.4mm, 0=자리가 좁아 생략), `X-Size-Scale`: 사이즈 숫자 높이 / 4.2 (같은 뜻, 0.71=3.0mm)
   - 치수 범위 0 초과 500mm 이하, 잘못된 입력은 400
   - 화면의 3D 미리보기는 `fmt=stl` 결과를 Three.js로 표시
 

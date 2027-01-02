@@ -193,14 +193,14 @@ def test_stampa_mark():
     import cadquery as cq
     from stamp_gen import MARK_GAP, add_mark, build, size_label
 
-    # (형태, a, b, 칸 수, 로고 최소 배율): 10mm 정사각형은 거의 원래 크기, 좁은 도형은 축소
-    for shape, a, b, n, k in (("square", 10, None, 1, 0.98), ("rectangle", 10, 30, 3, 1), ("hexagon", 10, None, 1, 0.88),
-                              ("right_isosceles", 10, None, 1, 1), ("square", 80, None, 1, 1),
-                              ("triangle", 20, None, 1, 0.9), ("apple_core", 50, None, 1, 1)):
+    # (형태, a, b, 칸 수, 로고 배율): 1 = 4.2mm 로고, 0.81 = 3.4mm 로고
+    for shape, a, b, n, k in (("square", 10, None, 1, 0.81), ("rectangle", 10, 30, 3, 1), ("hexagon", 10, None, 1, 0.81),
+                              ("right_isosceles", 10, None, 1, 0.81), ("square", 80, None, 1, 1),
+                              ("triangle", 20, None, 1, 0.81), ("apple_core", 50, None, 1, 1)):
         s = build(shape, a, b, count=n)
         body, mark, scale, size = add_mark(s, shape, a, b, n)
         bb = mark.BoundingBox()
-        assert scale >= k - 1e-9 and size == 1, (shape, scale, size)
+        assert scale == k and size == 1, (shape, scale, size)
         assert len(mark.Solids()) == 7 + len(size_label(a, b)), shape
         assert body.isValid() and mark.isValid() and len(body.Solids()) == 1
         assert abs(bb.zmin + 0.4) < 1e-3 and abs(bb.zmax) < 1e-3   # 바닥(z=0)과 같은 높이, 깊이 0.4
@@ -213,11 +213,30 @@ def test_stampa_mark():
         # 로고(앞 7개)와 숫자는 서로 맞은편
         logo, digits = (cq.Compound.makeCompound(v).Center() for v in (mark.Solids()[:7], mark.Solids()[7:]))
         assert logo.x * digits.x + logo.y * digits.y < 0, shape
-    # 로고가 0.6배로도 안 들어가면 로고만 생략하고 숫자는 남김
+    # 작은 로고도 안 들어가면 로고만 생략하고 숫자는 남김
     _, mark, scale, size = add_mark(build("triangle", 10), "triangle", 10)
     assert scale == 0 and size == 1 and len(mark.Solids()) == 2
-    # 소수점이 있는 긴 표기는 축소
-    assert 0.6 - 1e-9 <= add_mark(build("rectangle", 10.25, 12.75), "rectangle", 10.25, 12.75)[3] < 1
+    # 소수점이 있는 긴 표기는 작은 숫자
+    assert add_mark(build("rectangle", 10.25, 12.75), "rectangle", 10.25, 12.75)[3] == 0.71
+
+
+def test_logo_size_by_side_room():
+    """로고 양끝과 시접선 사이가 3mm 이상이면 4.2mm, 아니면 3.4mm (사용자 확정). a 가 큰 로고를 쓰는 가장 작은 정수 크기"""
+    from stamp_gen import add_mark, build
+    for shape, a in (("square", 16), ("pentagon", 18), ("hexagon", 19), ("octagon", 20), ("twisted_hexagon", 20),
+                     ("triangle", 27), ("right_isosceles", 14)):
+        assert [add_mark(build(shape, v), shape, v, number=False)[2] for v in (a - 1, a)] == [0.81, 1], shape
+
+
+def test_glyph_files_match_generator():
+    """stampa_logo.json, stampa_digits.json 은 make_glyphs.py 의 출력 그대로"""
+    from make_glyphs import digits, logo, outline
+    from stamp_gen import DIGITS, MARK
+    near = lambda a, b: [[len(c) for c in g] for g in a] == [[len(c) for c in g] for g in b]
+    for H, glyphs in MARK.items():
+        assert near(glyphs, [outline(g) for g in logo(H)]), H
+    for H, glyphs in DIGITS.items():
+        assert near(glyphs.values(), [outline(g) for g in digits(H).values()]), H
 
 
 def test_mark_centered_with_tick_through():
@@ -230,26 +249,26 @@ def test_mark_centered_with_tick_through():
         g = mark.Solids()
         S, m, digits = g[0].BoundingBox(), g[3].BoundingBox(), group(g[7:])
         mid = a / 2 + SEAM / 2
-        assert k == [1, 1] and abs(S.center.y - mid) < 0.02 and abs(digits.center.y + mid) < 0.02, a
+        assert k == [0.81 if a < 16 else 1, 1] and abs(S.center.y - mid) < 0.02 and abs(digits.center.y + mid) < 0.02, a
         assert m.xmin < -0.35 and m.xmax > 0.35 and abs(group(g[:7]).center.x) < 0.3   # m 이 눈금 양쪽에 걸침
         x = sorted((b.xmin, b.xmax) for b in (d.BoundingBox() for d in g[7:]))
         assert any(p[1] <= -0.5 and q[0] >= 0.5 and q[0] - p[1] < 1.05 for p, q in zip(x, x[1:])), (a, x)
     # 직각이등변 31.11: 단면 좌표의 미세 오차로 숫자가 7mm 옆으로 밀리던 경우
     _, mark, *_ = add_mark(build("right_isosceles", 31.11), "right_isosceles", 31.11)
     assert abs(group(mark.Solids()[7:]).center.x - (31.11 / 2 - 31.11 / 3)) < 1.5
-    # 치수에 X 가 있으면 X 모양은 그대로 두고 아래쪽 V 끝을 눈금에 맞춤 (상하 중앙, 원래 크기)
+    # 치수에 X 가 있으면 X 모양은 그대로 두고 가운데를 눈금에 맞춤 (상하 중앙, 원래 크기)
     for shape, a, b, tick, bottom in (("rectangle", 30, 10, 0, 5), ("rectangle", 50, 25, 0, 12.5),
                                       ("right_triangle", 40, 30, 20 - 40 / 3, 10)):
         body, mark, _, k = add_mark(build(shape, a, b), shape, a, b)
         X = mark.Solids()[9].BoundingBox()
         assert body.isValid() and len(body.Solids()) == 1 and k == 1, shape
-        assert abs(X.center.x - tick) < 0.05 and abs(X.xlen - 4.248) < 0.01, (shape, X.center.x, X.xlen)
+        assert abs(X.center.x - tick) < 0.05 and abs(X.xlen - 3.8) < 0.01, (shape, X.center.x, X.xlen)
         assert abs(X.center.y + bottom + SEAM / 2) < 0.02, shape
     # 80 이상은 보조선이 시접선까지 이어지므로 X 를 피해 글자 사이로
     _, mark, _, k = add_mark(build("rectangle", 80, 30), "rectangle", 80, 30)
     assert k == 1 and abs(mark.Solids()[9].BoundingBox().center.x) > 0.5
     # 긴 소수 표기도 생략되지 않음
-    assert add_mark(build("rectangle", 10.75, 10.25), "rectangle", 10.75, 10.25)[3] >= 0.6
+    assert add_mark(build("rectangle", 10.25, 10.25), "rectangle", 10.25, 10.25)[3] == 0.71
 
 
 def test_size_top_faces_outward():
